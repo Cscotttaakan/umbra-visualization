@@ -1,0 +1,26 @@
+//
+// Created by Craig Scott on 12/6/20.
+//
+
+#ifndef UMBRA_VISUALIZATION_VULKAN_QUEUE_H
+#define UMBRA_VISUALIZATION_VULKAN_QUEUE_H
+#include <vulkan/vulkan.h>
+#include <vector>
+//Queue that contains vulkan commands to be executed.
+
+namespace umbra::vulkan{
+    class command_queue{
+    public:
+        command_queue(VkDevice* device, int queue_index) noexcept;
+        ~command_queue();
+        void enqueue(VkCommandBuffer command);
+        void execute();
+
+    private:
+        std::vector<VkCommandBuffer> m_batch_buffers;
+        VkQueue m_queue{VK_NULL_HANDLE};
+        VkDevice* m_device{nullptr};
+    };
+}
+
+#endif //UMBRA_VISUALIZATION_VULKAN_QUEUE_H

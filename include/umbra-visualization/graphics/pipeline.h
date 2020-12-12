@@ -1,0 +1,8 @@
+//
+// Created by Craig Scott on 11/26/20.
+//
+
+#ifndef UMBRA_VISUALIZATION_PIPELINE_H
+#define UMBRA_VISUALIZATION_PIPELINE_H
+
+#endif //UMBRA_VISUALIZATION_PIPELINE_H
