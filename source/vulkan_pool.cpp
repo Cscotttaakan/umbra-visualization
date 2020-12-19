@@ -24,18 +24,18 @@ namespace umbra::vulkan{
     VkCommandBuffer command_buffer_pool::allocate_cmd_buffer(VkCommandBufferLevel level){
         VkCommandBuffer cmd{VK_NULL_HANDLE};
 
-        VkCommandBufferAllocateInfo cmd = {};
-        cmd.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
-        cmd.pNext = NULL;
-        cmd.commandPool = m_pool;
-        cmd.level = level;
-        cmd.commandBufferCount = 1;
-        result = vkAllocateCommandBuffers(m_device, &cmd, &cmd);
+        VkCommandBufferAllocateInfo info = {};
+        info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
+        info.pNext = NULL;
+        info.commandPool = m_pool;
+        info.level = level;
+        info.commandBufferCount = 1;
+        auto result = vkAllocateCommandBuffers(*m_device, &info, &cmd);
         VK_CHECK_SUCCESS(result, "Unable to create command buffer.");
         return cmd;
     }
 
-    void reset(){
+    void command_buffer_pool::reset(){
         auto result = vkResetCommandPool(*m_device, m_pool, VK_COMMAND_POOL_RESET_RELEASE_RESOURCES_BIT);
         VK_CHECK_SUCCESS(result, "Unable to reset command pool.");
     }

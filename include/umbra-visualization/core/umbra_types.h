@@ -54,6 +54,18 @@ namespace umbra::core{
                                                                     break;
                                                                 case AixLog::Severity::graphics:
                                                                     std::cout << COLOR(BLUE);
+                                                                    std::cout << "Callback:\n\tmsg:   " << message
+                                                                              << "\n\tsever: "
+                                                                              << AixLog::to_string(metadata.severity) << " ("
+                                                                              << (int) metadata.severity << ") \n";
+                                                                    if (metadata.timestamp)
+                                                                        std::cout << "\ttime:  "
+                                                                                  << metadata.timestamp.to_string() << "\n";
+                                                                    if (metadata.function)
+                                                                        std::cout << "\tfunc:  " << metadata.function.name
+                                                                                  << "\n\tline:  " << metadata.function.line
+                                                                                  << "\n\tfile:  " << metadata.function.file
+                                                                                  << "\n";
                                                                     break;
                                                                 case AixLog::Severity::info:
                                                                     std::cout << COLOR(NONE);

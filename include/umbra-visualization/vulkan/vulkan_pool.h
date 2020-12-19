@@ -8,6 +8,7 @@
 namespace umbra::vulkan {
     class command_buffer_pool {
     public:
+        command_buffer_pool() = default;
         command_buffer_pool(VkDevice *device, int queue_family_index);
         ~command_buffer_pool();
         VkCommandBuffer allocate_cmd_buffer(VkCommandBufferLevel level);
@@ -15,7 +16,7 @@ namespace umbra::vulkan {
 
     private:
         VkCommandPool m_pool{VK_NULL_HANDLE};
-        VkDevice *m_device;
+        VkDevice* m_device{nullptr};
     };
 }
 

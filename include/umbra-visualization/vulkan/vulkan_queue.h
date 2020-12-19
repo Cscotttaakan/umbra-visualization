@@ -11,8 +11,9 @@
 namespace umbra::vulkan{
     class command_queue{
     public:
+        command_queue() = default;
         command_queue(VkDevice* device, int queue_index) noexcept;
-        ~command_queue();
+        ~command_queue() = default;
         void enqueue(VkCommandBuffer command);
         void execute();
 

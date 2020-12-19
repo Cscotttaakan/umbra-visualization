@@ -24,10 +24,45 @@ namespace umbra::vulkan {
         };
     }
 
-    vulkan_device::~vulkan_device() {
+    static VKAPI_ATTR VkBool32 VKAPI_CALL debugCallback(VkDebugUtilsMessageSeverityFlagBitsEXT messageSeverity, VkDebugUtilsMessageTypeFlagsEXT messageType, const VkDebugUtilsMessengerCallbackDataEXT* pCallbackData, void* pUserData) {
+        LOG(GRAPHICS) << pCallbackData->pMessage << "\n";
+        return VK_FALSE;
+    }
 
-        if(m_physical_device){
+    VkResult CreateDebugUtilsMessengerEXT(VkInstance instance, const VkDebugUtilsMessengerCreateInfoEXT* pCreateInfo, const VkAllocationCallbacks* pAllocator, VkDebugUtilsMessengerEXT* pDebugMessenger) {
+        auto func = (PFN_vkCreateDebugUtilsMessengerEXT) vkGetInstanceProcAddr(instance, "vkCreateDebugUtilsMessengerEXT");
+        if (func != nullptr) {
+            return func(instance, pCreateInfo, pAllocator, pDebugMessenger);
+        } else {
+            return VK_ERROR_EXTENSION_NOT_PRESENT;
+        }
+    }
+
+    void DestroyDebugUtilsMessengerEXT(VkInstance instance, VkDebugUtilsMessengerEXT debugMessenger, const VkAllocationCallbacks* pAllocator) {
+        auto func = (PFN_vkDestroyDebugUtilsMessengerEXT) vkGetInstanceProcAddr(instance, "vkDestroyDebugUtilsMessengerEXT");
+        if (func != nullptr) {
+            func(instance, debugMessenger, pAllocator);
+        }
+    }
+
+    void populateDebugMessengerCreateInfo(VkDebugUtilsMessengerCreateInfoEXT& createInfo) {
+        createInfo = {};
+        createInfo.sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT;
+        createInfo.messageSeverity = VK_DEBUG_UTILS_MESSAGE_SEVERITY_VERBOSE_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT;
+        createInfo.messageType = VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT;
+        createInfo.pfnUserCallback = debugCallback;
+    }
+
+
+    vulkan_device::~vulkan_device() {
+        if(m_allocator){
+            vmaDestroyAllocator(m_allocator);
+        }
+        if(m_device){
             vkDestroyDevice(m_device, nullptr);
+        }
+        if(m_vulkan_debug_messenger){
+            DestroyDebugUtilsMessengerEXT(m_instance, m_vulkan_debug_messenger, nullptr);
         }
         if(m_instance){
             vkDestroyInstance(m_instance, nullptr);
@@ -40,7 +75,7 @@ namespace umbra::vulkan {
             return UMBRA_RESULT::UMBRA_FAIL;
         }
         {
-            UMBRA_RESULT result = create_instance(&m_instance);
+            UMBRA_RESULT result = create_instance(&m_instance,&m_vulkan_debug_messenger);
             if (result != UMBRA_RESULT::UMBRA_SUCCESS) {
                 LOG(ERROR) << "Failed to create Vulkan Instance!\n";
                 return UMBRA_RESULT::UMBRA_FAIL;
@@ -55,11 +90,32 @@ namespace umbra::vulkan {
 
             populate_queues(&m_families,&m_graphics_queue);
 
-            m_command_pool = create_command_buffer_pool(&m_device, m_families.graphics);
+            m_command_pool = command_buffer_pool(&m_device, m_families.graphics);
+
+            m_render_graph = create_render_graph(&m_device, m_command_pool);
 
             result = create_allocator(&m_instance, &m_device, &m_physical_device, &m_allocator);
 
-
+            const int width = 800;
+            const int height = 600;
+            //Create rendergraph
+            auto attachment = vulkan_framebuffer_attachment::create(attachment_type::COLOR,
+                    buffer_type::SINGLE_BUFFER,
+                    width,
+                    height,
+                    1,
+                    VK_SAMPLE_COUNT_1_BIT,
+                    VK_FORMAT_R8G8B8A8_UNORM,
+                    VK_IMAGE_TILING_OPTIMAL,
+                    VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
+                    VMA_MEMORY_USAGE_GPU_ONLY,
+                    VK_IMAGE_ASPECT_COLOR_BIT,
+                    &m_device,
+                    &m_allocator,
+                    &m_render_graph);
+            std::vector<vulkan_framebuffer_attachment> attachments;
+            attachments.push_back(attachment);
+            auto pass = vulkan_render_pass::create(width, height, attachments, buffer_type::SINGLE_BUFFER, &m_device, &m_render_graph);
         }
         m_initialized = true;
         return UMBRA_RESULT::UMBRA_SUCCESS;
@@ -69,14 +125,15 @@ namespace umbra::vulkan {
 
     }
 
-    UMBRA_RESULT vulkan_device::create_instance(VkInstance *instance) {
+    UMBRA_RESULT vulkan_device::create_instance(VkInstance *instance, VkDebugUtilsMessengerEXT* messenger) {
         VkApplicationInfo application_info;
         application_info.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
         application_info.applicationVersion = VK_MAKE_VERSION(0, 0, 1);
         application_info.pEngineName = "Umbra Visualization";
         application_info.engineVersion = VK_MAKE_VERSION(0, 0, 1);
-        application_info.apiVersion = VK_API_VERSION_1_1;
+        application_info.apiVersion = VK_API_VERSION_1_2;
         application_info.pApplicationName = "Visualization Module";
+        application_info.pNext = nullptr;
 
         std::vector<const char *> instanceExtensions = {VK_KHR_SURFACE_EXTENSION_NAME};
 
@@ -142,6 +199,7 @@ namespace umbra::vulkan {
         create_info.ppEnabledExtensionNames = enabled_extensions.data();
         create_info.enabledLayerCount = 0;
         create_info.ppEnabledLayerNames = nullptr;
+        create_info.flags = 0;
         // The VK_LAYER_KHRONOS_validation contains all current validation functionality.
         // Note that on Android this layer requires at least NDK r20
 #ifdef _VULKAN_VALIDATION_ENABLE
@@ -169,6 +227,9 @@ namespace umbra::vulkan {
             LOG(WARNING) << "Validation layer VK_LAYER_KHRONOS_validation not present, validation is disabled \n";
             return UMBRA_RESULT::UMBRA_FAIL;
         }
+        VkDebugUtilsMessengerCreateInfoEXT debug_create_info;
+        populateDebugMessengerCreateInfo(debug_create_info);
+        create_info.pNext = (VkDebugUtilsMessengerCreateInfoEXT*) &debug_create_info;
 #endif
 
             result = vkCreateInstance(&create_info, nullptr, instance);
@@ -176,8 +237,16 @@ namespace umbra::vulkan {
                 return UMBRA_RESULT::UMBRA_FAIL;
             }
             LOG(INFO) << "Instance creation successful.\n";
+#ifdef _VULKAN_VALIDATION_ENABLE
 
+        VkDebugUtilsMessengerCreateInfoEXT createInfo;
+        populateDebugMessengerCreateInfo(createInfo);
+        if(!VK_CHECK_SUCCESS(CreateDebugUtilsMessengerEXT(*instance, &createInfo, nullptr, messenger)))
+            return UMBRA_RESULT::UMBRA_FAIL;
+
+#endif
         return UMBRA_RESULT::UMBRA_SUCCESS;
+
     }
 
     UMBRA_RESULT vulkan_device::create_device(VkInstance *instance, VkDevice *logical_device, VkPhysicalDevice *physical_device,
@@ -188,9 +257,8 @@ namespace umbra::vulkan {
             return UMBRA_RESULT::UMBRA_FAIL;
         }
 
-        const auto devices = *query_gpu;
-        const auto chosen_device_index{0};
-        for (const auto &device : devices) {
+        auto devices = *query_gpu;
+        for (auto &device : devices) {
             auto props = VkPhysicalDeviceProperties{};
             vkGetPhysicalDeviceProperties(device, &props);
 
@@ -230,6 +298,19 @@ namespace umbra::vulkan {
 
         if (!VK_CHECK_SUCCESS(result))
             return UMBRA_RESULT::UMBRA_FAIL;
+
+        std::vector<const char*> desired_extensions{
+            "VK_KHR_portability_subset"
+        };
+
+        std::vector<const char*> enabled_extensions;
+        for(auto vk_extension : available_extensions){
+            for(auto extension : desired_extensions){
+                if(strcmp(extension, vk_extension.extensionName) == 0)
+                    enabled_extensions.push_back(extension);
+            }
+        }
+
 
         VkPhysicalDeviceFeatures device_features;
         vkGetPhysicalDeviceFeatures(*physical_device, &device_features);
@@ -296,7 +377,6 @@ namespace umbra::vulkan {
                         }
                 );
             }
-
             {
                 VkDeviceCreateInfo create_info{
                         VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,
@@ -306,8 +386,8 @@ namespace umbra::vulkan {
                         queue_create_infos.data(),
                         0,
                         nullptr,
-                        0,
-                        nullptr
+                        (uint32_t)enabled_extensions.size(),
+                        enabled_extensions.data()
                 };
 
                 auto result = vkCreateDevice(*physical_device, &create_info, nullptr, logical_device);
@@ -353,9 +433,9 @@ namespace umbra::vulkan {
         return command_buffer_pool(device, queue_index);
     }
 
-    core::UMBRA_RESULT create_allocator(VkInstance* instance, VkDevice* device, VkPhysicalDevice* physical_device, VmaAllocator* allocator){
-        VmaAllocatorCreateInfo info;
-        info.vulkanApiVersion = VK_API_VERSION_1_1;
+    core::UMBRA_RESULT vulkan_device::create_allocator(VkInstance* instance, VkDevice* device, VkPhysicalDevice* physical_device, VmaAllocator* allocator){
+        VmaAllocatorCreateInfo info = {};
+        info.vulkanApiVersion = VK_API_VERSION_1_2;
         info.physicalDevice = *physical_device;
         info.device = *device;
         info.instance = *instance;
@@ -364,6 +444,11 @@ namespace umbra::vulkan {
             return UMBRA_RESULT::UMBRA_FAIL;
 
         return UMBRA_RESULT::UMBRA_SUCCESS;
+    }
+
+    vulkan_render_graph vulkan_device::create_render_graph(VkDevice* device, command_buffer_pool command_pool) {
+        vulkan_render_graph graph{device, command_pool};
+        return graph;
     }
 
 }

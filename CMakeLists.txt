@@ -1,11 +1,12 @@
 cmake_minimum_required(VERSION 3.15)
 project(umbra_visualization CXX)
 
-set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD 20)
 set(UMBRA_INCLUDE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/include/umbra-visualization)
 set(UMBRA_SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/source)
 
 find_package(Vulkan)
+message("Using vulkan library: ${Vulkan_LIBRARIES}")
 
 set(EXTERNAL_DIR ${CMAKE_CURRENT_SOURCE_DIR}/external)
 
@@ -28,11 +29,13 @@ set(UMBRA_SOURCES
         ${UMBRA_SOURCE_DIR}/vulkan_queue.cpp
         ${UMBRA_SOURCE_DIR}/vulkan_pool.cpp
         ${UMBRA_SOURCE_DIR}/vulkan_render_graph.cpp
+        ${EXTERNAL_DIR}/VulkanMemoryAllocator/src/vk_mem_alloc.h
         )
 add_library(umbra_visualization STATIC ${UMBRA_INCLUDES} ${UMBRA_SOURCES})
 target_include_directories(umbra_visualization PUBLIC include ${UMBRA_INCLUDE_DIR} ${EXTERNAL_DIR})
 target_link_libraries(umbra_visualization PUBLIC Vulkan::Vulkan)
 set_target_properties(umbra_visualization PROPERTIES LINKER_LANGUAGE CXX)
+target_compile_definitions(umbra_visualization PRIVATE -D_VULKAN_VALIDATION_ENABLE)
 
 add_executable(test main.cpp)
 target_link_libraries(test PRIVATE umbra_visualization)
