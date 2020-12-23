@@ -17,11 +17,6 @@ namespace umbra::vulkan {
     using namespace graphics;
     using namespace utility;
     class vulkan_render_graph;
-    enum buffer_type{
-        SINGLE_BUFFER = 1,
-        DOUBLE_BUFFER = 2,
-        TRIPLE_BUFFER = 3
-    };
 
     enum class attachment_type{
         INPUT = 0,
@@ -47,25 +42,29 @@ namespace umbra::vulkan {
                 VkImageAspectFlags aspect_flags,
                 VkDevice* device,
                 VmaAllocator* allocator,
-                vulkan_render_graph* graph);
+                std::shared_ptr<vulkan_render_graph> graph);
         const int32_t id() const{ return m_id;}
         const buffer_type btype() const{ return m_buffer_type;}
         const attachment_type atype() const{ return m_attachment_type;}
         const VkFormat format() const{return m_format;}
+        const uint32_t width() const{return m_width;}
+        const uint32_t height() const{return m_height;}
     private:
         int32_t m_id{-1};
+        uint32_t m_width{0};
+        uint32_t m_height{0};
         VkFormat m_format;
         //maybe just use m_id and type, can just use that to index
         buffer_type m_buffer_type;
         attachment_type m_attachment_type;
-        vulkan_render_graph* m_graph{nullptr};
+        std::shared_ptr<vulkan_render_graph> m_graph{nullptr};
 
     };
 
     class vulkan_render_pass{
     public:
-        vulkan_render_pass(int32_t id, std::vector<uint32_t> attachments, buffer_type type, vulkan_render_graph* graph) : m_id(id), m_attachments(attachments), m_type(type), m_graph(graph){}
-        static vulkan_render_pass create(uint32_t width, uint32_t height, std::vector<vulkan_framebuffer_attachment> attachments, buffer_type type, VkDevice* device, vulkan_render_graph* graph);
+        vulkan_render_pass(int32_t id, std::vector<uint32_t> attachments, buffer_type type, std::shared_ptr<vulkan_render_graph> graph) : m_id(id), m_attachments(attachments), m_type(type), m_graph(graph){}
+        static vulkan_render_pass create(std::vector<vulkan_framebuffer_attachment> attachments, buffer_type type, VkDevice* device, std::shared_ptr<vulkan_render_graph> graph);
         const std::string name() const{ return m_name;}
         const int32_t id() const{ return m_id;}
         const std::vector<uint32_t> attachments()const {return m_attachments;}
@@ -76,7 +75,7 @@ namespace umbra::vulkan {
         std::vector<uint32_t> m_attachments;
         buffer_type m_type;
 
-        vulkan_render_graph* m_graph{nullptr};
+        std::shared_ptr<vulkan_render_graph> m_graph{nullptr};
     };
 
 
@@ -84,8 +83,9 @@ namespace umbra::vulkan {
 
     public:
         vulkan_render_graph(){};
-        vulkan_render_graph(VkDevice* device, command_buffer_pool pool) : m_device(device), m_pool(pool){}
-        ~vulkan_render_graph();
+        vulkan_render_graph(VkDevice* device, VmaAllocator* allocator, std::shared_ptr<command_buffer_pool> pool) : m_device(device), m_allocator(allocator), m_pool(pool){}
+        void reset();
+        void clear();
         void insert_image_views(std::vector<VkImageView> views);
         void insert_images(std::vector<VkImage> images);
         void insert_allocations(std::vector<VmaAllocation> allocations);
@@ -93,20 +93,21 @@ namespace umbra::vulkan {
         uint32_t insert_renderpass(VkRenderPass& vulkan_pass);
         void insert_vulkan_renderpass(vulkan_render_pass pass);
         void insert_attachment(vulkan_framebuffer_attachment& attachments);
-        const std::span<VkImageView>& get_image_views(uint32_t begin, uint32_t size);
-        const std::span<VkImage>& get_images(uint32_t begin, uint32_t size);
-        const std::span<VmaAllocation>& get_allocations(uint32_t begin, uint32_t size);
-        const std::span<vulkan_render_pass>& get_renderpasses(uint32_t begin, uint32_t size);
-        const std::span<vulkan_framebuffer_attachment>& get_attachment(uint32_t begin, uint32_t size);
+        const std::span<VkImageView> get_image_views(uint32_t begin, uint32_t size);
+        const std::span<VkImage> get_images(uint32_t begin, uint32_t size);
+        const std::span<VmaAllocation> get_allocations(uint32_t begin, uint32_t size);
+        const std::span<vulkan_render_pass> get_renderpasses(uint32_t begin, uint32_t size);
+        const std::span<vulkan_framebuffer_attachment> get_attachment(uint32_t begin, uint32_t size);
 
-        std::vector<VkCommandBuffer> generate_render_graph_commands();
+        VkCommandBuffer generate_render_graph_commands();
 
 
     // To support multi-threading
     // Create meta objects that once filled allow creation of actual vulkan objects
     private:
-        command_buffer_pool m_pool;
+        std::shared_ptr<command_buffer_pool> m_pool;
         VkDevice* m_device;
+        VmaAllocator* m_allocator;
         std::vector<vulkan_render_pass> m_render_passes;
         std::vector<vulkan_framebuffer_attachment> m_attachments;
         std::vector<VkFramebuffer> m_render_graph_frame_buffers;

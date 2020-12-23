@@ -4,6 +4,7 @@
 
 #ifndef UMBRA_VISUALIZATION_VULKAN_QUEUE_H
 #define UMBRA_VISUALIZATION_VULKAN_QUEUE_H
+#include "umbra-visualization/vulkan/vulkan_sync.h"
 #include <vulkan/vulkan.h>
 #include <vector>
 //Queue that contains vulkan commands to be executed.
@@ -15,7 +16,8 @@ namespace umbra::vulkan{
         command_queue(VkDevice* device, int queue_index) noexcept;
         ~command_queue() = default;
         void enqueue(VkCommandBuffer command);
-        void execute();
+        void execute_batch(VkFrame frame);
+        void execute_cmd(VkCommandBuffer cmd, fence_pool f_pool, command_buffer_pool cmd_pool);
 
     private:
         std::vector<VkCommandBuffer> m_batch_buffers;

@@ -19,13 +19,15 @@ namespace umbra::vulkan {
                                                        VkImageAspectFlags aspect_flags,
                                                        VkDevice *device,
                                                        VmaAllocator *allocator,
-                                                       vulkan_render_graph *graph) {
+                                                       std::shared_ptr<vulkan_render_graph> graph) {
 
         vulkan_framebuffer_attachment attachment;
         attachment.m_graph = graph;
         attachment.m_format = format;
         attachment.m_buffer_type = b_type;
         attachment.m_attachment_type = a_type;
+        attachment.m_width = width;
+        attachment.m_height = height;
         VkExtent3D extent{width, height, 1};
         if (!graph)
             LOG(ERROR) << "Invalid vulkan graph object passed vulkan attachment.\n";
@@ -92,7 +94,7 @@ namespace umbra::vulkan {
     }
 
     //Just one for now
-    vulkan_render_pass vulkan_render_pass::create(uint32_t width, uint32_t height, std::vector<vulkan_framebuffer_attachment> attachments, buffer_type type, VkDevice* device, vulkan_render_graph* graph){
+    vulkan_render_pass vulkan_render_pass::create(std::vector<vulkan_framebuffer_attachment> attachments, buffer_type type, VkDevice* device, std::shared_ptr<vulkan_render_graph> graph){
         VkRenderPass vulkan_pass{VK_NULL_HANDLE};
         //TO-DO: Add multiple reference types
         std::vector<VkAttachmentDescription> attachment_descriptions;
@@ -151,8 +153,8 @@ namespace umbra::vulkan {
         framebuffer_info.renderPass = vulkan_pass;
         framebuffer_info.attachmentCount = 1;
         framebuffer_info.pAttachments = graph->get_image_views(attachments.front().id(), attachments.front().btype()).data();
-        framebuffer_info.width = width;
-        framebuffer_info.height = height;
+        framebuffer_info.width = attachments.front().width();
+        framebuffer_info.height = attachments.front().height();
         framebuffer_info.layers = 1;
 
         VK_CHECK_SUCCESS(vkCreateFramebuffer(*device, &framebuffer_info, nullptr, &frame_buffer), "Unable to create framebuffer.");
@@ -170,9 +172,34 @@ namespace umbra::vulkan {
         return pass;
     }
 
-    vulkan_render_graph::~vulkan_render_graph(){
-        vkDeviceWaitIdle(*m_device);
+    void vulkan_render_graph::reset(){
+        for(auto idx = 0; idx < m_render_graph_images.size(); ++idx){
+            auto& image = m_render_graph_images[idx];
+            auto& image_view = m_render_graph_image_views[idx];
+            auto& allocation = m_render_graph_allocations[idx];
+            if(image != VK_NULL_HANDLE) {
+                vmaDestroyImage(*m_allocator, image, allocation);
+                vkDestroyImageView(*m_device, image_view, nullptr);
+                image = VK_NULL_HANDLE;
+                image_view = VK_NULL_HANDLE;
+            }
+        }
 
+        for(auto idx = 0; idx < m_render_graph_frame_buffers.size(); ++idx){
+            auto& framebuffer = m_render_graph_frame_buffers[idx];
+            if(framebuffer != VK_NULL_HANDLE) {
+                vkDestroyFramebuffer(*m_device, framebuffer, nullptr);
+                framebuffer = VK_NULL_HANDLE;
+            }
+        }
+
+        for(auto idx = 0; idx < m_vulkan_render_passes.size(); ++idx){
+            auto& renderpass = m_vulkan_render_passes[idx];
+            if(renderpass != VK_NULL_HANDLE) {
+                vkDestroyRenderPass(*m_device, renderpass, nullptr);
+                renderpass = VK_NULL_HANDLE;
+            }
+        }
     }
 
     void vulkan_render_graph::insert_image_views(std::vector<VkImageView> views){
@@ -205,7 +232,7 @@ namespace umbra::vulkan {
         m_attachments.push_back(attachment);
     }
 
-    const std::span<VkImageView>& vulkan_render_graph::get_image_views(uint32_t begin, uint32_t size){
+    const std::span<VkImageView> vulkan_render_graph::get_image_views(uint32_t begin, uint32_t size){
         const auto view = std::span(m_render_graph_image_views).subspan(begin,size);
         return view;
     }
@@ -216,4 +243,35 @@ namespace umbra::vulkan {
     const std::span<vulkan_render_pass>& get_renderpasses(std::vector<vulkan_render_pass> passes, uint32_t begin, uint32_t size);
     const std::span<vulkan_framebuffer_attachment>& get_attachment(vulkan_framebuffer_attachment& attachments, uint32_t begin, uint32_t size);
     */
+
+    VkCommandBuffer vulkan_render_graph::generate_render_graph_commands(){
+        auto command = m_pool->allocate_cmd_buffer(VK_COMMAND_BUFFER_LEVEL_PRIMARY);
+        VkCommandBufferBeginInfo begin_info{};
+        begin_info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+        //TO-DO: Use graph structure instead of for loop later on
+        vkBeginCommandBuffer(command, &begin_info);
+        for(auto& renderpass : m_render_passes){
+            //TO-DO: Hack using front attachment, assuming attachment and framebuffers same size
+            const auto& attachment = m_attachments[renderpass.attachments()[0]];
+            VkRenderPassBeginInfo renderPassInfo{};
+            renderPassInfo.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
+            renderPassInfo.renderPass = m_vulkan_render_passes[renderpass.id()];
+            //Maybe triple buffered
+            renderPassInfo.framebuffer = m_render_graph_frame_buffers[renderpass.id()];
+            renderPassInfo.renderArea.offset = {0, 0};
+            renderPassInfo.renderArea.extent = VkExtent2D{attachment.width(), attachment.height()};
+
+            std::array<VkClearValue, 2> clearValues{};
+            clearValues[0].color = {0.5f, 0.3f, 0.2f, 1.0f};
+            clearValues[1].depthStencil = {0.0f, 0};
+
+            renderPassInfo.clearValueCount = static_cast<uint32_t>(clearValues.size());
+            renderPassInfo.pClearValues = clearValues.data();
+
+            vkCmdBeginRenderPass(command, &renderPassInfo, VK_SUBPASS_CONTENTS_INLINE);
+            vkCmdEndRenderPass(command);
+        }
+        vkEndCommandBuffer(command);
+        return command;
+    }
 }

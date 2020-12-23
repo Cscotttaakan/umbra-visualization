@@ -20,6 +20,7 @@ set(UMBRA_INCLUDES
         ${UMBRA_INCLUDE_DIR}/vulkan/vulkan_queue.h
         ${UMBRA_INCLUDE_DIR}/vulkan/vulkan_pool.h
         ${UMBRA_INCLUDE_DIR}/vulkan/vulkan_render_graph.h
+        ${UMBRA_INCLUDE_DIR}/vulkan/vulkan_sync.h
         )
 
 set(UMBRA_SOURCES

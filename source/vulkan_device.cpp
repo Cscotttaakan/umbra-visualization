@@ -55,6 +55,18 @@ namespace umbra::vulkan {
 
 
     vulkan_device::~vulkan_device() {
+        vkDeviceWaitIdle(m_device);
+
+        if(m_fence_pool){
+            m_fence_pool->destroy();
+        }
+        if(m_command_pool){
+            m_command_pool->destroy();
+        }
+
+        if(m_render_graph){
+            m_render_graph->reset();
+        }
         if(m_allocator){
             vmaDestroyAllocator(m_allocator);
         }
@@ -88,14 +100,13 @@ namespace umbra::vulkan {
                 return UMBRA_RESULT::UMBRA_FAIL;
             }
 
-            populate_queues(&m_families,&m_graphics_queue);
-
-            m_command_pool = command_buffer_pool(&m_device, m_families.graphics);
-
-            m_render_graph = create_render_graph(&m_device, m_command_pool);
-
+            m_graphics_queue = std::make_shared<command_queue>(&m_device,m_families.graphics);
+            m_command_pool = std::make_shared<command_buffer_pool>(&m_device, m_families.graphics);
             result = create_allocator(&m_instance, &m_device, &m_physical_device, &m_allocator);
-
+            m_render_graph = std::make_shared<vulkan_render_graph>(&m_device, &m_allocator, m_command_pool);
+            m_fence_pool = std::make_shared<fence_pool>(&m_device);
+            m_semaphore_pool = std::make_shared<semaphore_pool>(&m_device);
+            m_frame_pool = std::make_shared<vulkan_ring_frame_pool<buffer_type::TRIPLE_BUFFER>>(m_fence_pool,m_semaphore_pool);
             const int width = 800;
             const int height = 600;
             //Create rendergraph
@@ -112,10 +123,17 @@ namespace umbra::vulkan {
                     VK_IMAGE_ASPECT_COLOR_BIT,
                     &m_device,
                     &m_allocator,
-                    &m_render_graph);
+                    m_render_graph);
             std::vector<vulkan_framebuffer_attachment> attachments;
             attachments.push_back(attachment);
-            auto pass = vulkan_render_pass::create(width, height, attachments, buffer_type::SINGLE_BUFFER, &m_device, &m_render_graph);
+            auto pass = vulkan_render_pass::create(attachments, buffer_type::SINGLE_BUFFER, &m_device, m_render_graph);
+
+            auto commands = m_render_graph->generate_render_graph_commands();
+            auto frame = m_frame_pool->acquire_next_frame();
+            m_graphics_queue->enqueue(commands);
+            m_graphics_queue->execute(frame);
+
+
         }
         m_initialized = true;
         return UMBRA_RESULT::UMBRA_SUCCESS;
@@ -419,19 +437,6 @@ namespace umbra::vulkan {
         return available_devices;
     }
 
-    void vulkan_device::populate_queues(umbra::vulkan::VkQueueFamilyIndices *indices,
-                                        umbra::vulkan::command_queue* queue) {
-        //Just graphics queue for now.
-        *queue = create_command_queue(&m_device, indices->graphics);
-    }
-
-    command_queue vulkan_device::create_command_queue(VkDevice * device, int queue_index) {
-        return command_queue(device, queue_index);
-    }
-
-    command_buffer_pool vulkan_device::create_command_buffer_pool(VkDevice * device, int queue_index) {
-        return command_buffer_pool(device, queue_index);
-    }
 
     core::UMBRA_RESULT vulkan_device::create_allocator(VkInstance* instance, VkDevice* device, VkPhysicalDevice* physical_device, VmaAllocator* allocator){
         VmaAllocatorCreateInfo info = {};
@@ -444,11 +449,6 @@ namespace umbra::vulkan {
             return UMBRA_RESULT::UMBRA_FAIL;
 
         return UMBRA_RESULT::UMBRA_SUCCESS;
-    }
-
-    vulkan_render_graph vulkan_device::create_render_graph(VkDevice* device, command_buffer_pool command_pool) {
-        vulkan_render_graph graph{device, command_pool};
-        return graph;
     }
 
 }

@@ -86,10 +86,17 @@ namespace umbra::core{
         static bool m_initialized;
     };
 
-    struct UmbraRange{
-        uint32_t start_idx{0};
-        uint32_t end_idx{0};
+    struct umbra_span{
+        uint32_t span_start{0};
+        uint32_t span_width{0};
     };
+
+    enum buffer_type{
+        SINGLE_BUFFER = 1,
+        DOUBLE_BUFFER = 2,
+        TRIPLE_BUFFER = 3
+    };
+
 }
 
 #endif //UMBRA_VISUALIZATION_UMBRA_TYPES_H
