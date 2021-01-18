@@ -12,10 +12,11 @@ namespace umbra::vulkan{
     void command_queue::enqueue(VkCommandBuffer command){
         m_batch_buffers.push_back(command);
     }
-    void command_queue::execute(VkFrame frame){
+
+    void command_queue::execute_batch(VkFrame frame){
         auto fence = frame.fence;
-        auto wait_sem = frame.wait;
-        auto signal_sem = frame.signal;
+        auto wait_sem = frame.wait_sem;
+        auto signal_sem = frame.signal_sem;
 
         //TO-DO: Wait before submit
         VkSubmitInfo submit_info{};
@@ -32,7 +33,19 @@ namespace umbra::vulkan{
         m_batch_buffers.clear();
     }
 
-    void command_queue::execute_cmd(VkCommandBuffer cmd, fence_pool f_pool, command_buffer_pool cmd_pool){
+    void command_queue::execute_cmd_blocking(VkCommandBuffer cmd, std::shared_ptr<fence_pool> f_pool){
+        auto fence = f_pool->generate_scoped_fence();
+        VkSubmitInfo submit_info{};
+        submit_info.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+        submit_info.pNext = nullptr;
+        submit_info.waitSemaphoreCount = 0;
+        submit_info.pWaitSemaphores = nullptr;
+        submit_info.pCommandBuffers = &cmd;
+        submit_info.commandBufferCount = 1;
+        submit_info.pSignalSemaphores = nullptr;
+        submit_info.signalSemaphoreCount = 0;
 
+        vkQueueSubmit(m_queue, 1, &submit_info, fence.get());
+        fence.wait();
     }
 }

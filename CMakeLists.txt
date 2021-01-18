@@ -7,20 +7,24 @@ set(UMBRA_SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/source)
 
 find_package(Vulkan)
 message("Using vulkan library: ${Vulkan_LIBRARIES}")
-
 set(EXTERNAL_DIR ${CMAKE_CURRENT_SOURCE_DIR}/external)
+
 
 set(UMBRA_INCLUDES
         ${UMBRA_INCLUDE_DIR}/core/umbra_types.h
+        ${UMBRA_INCLUDE_DIR}/core/utility.h
         ${UMBRA_INCLUDE_DIR}/graphics/device.h
         ${UMBRA_INCLUDE_DIR}/graphics/shader.h
         ${UMBRA_INCLUDE_DIR}/graphics/render_graph.h
+        ${UMBRA_INCLUDE_DIR}/geometry/mesh.h
         ${UMBRA_INCLUDE_DIR}/vulkan/vulkan_device.h
         ${UMBRA_INCLUDE_DIR}/vulkan/vulkan_types.h
         ${UMBRA_INCLUDE_DIR}/vulkan/vulkan_queue.h
         ${UMBRA_INCLUDE_DIR}/vulkan/vulkan_pool.h
         ${UMBRA_INCLUDE_DIR}/vulkan/vulkan_render_graph.h
         ${UMBRA_INCLUDE_DIR}/vulkan/vulkan_sync.h
+        ${UMBRA_INCLUDE_DIR}/vulkan/vulkan_swapchain.h
+        ${UMBRA_INCLUDE_DIR}/vulkan/vulkan_scene_graph.h
         )
 
 set(UMBRA_SOURCES
@@ -30,8 +34,13 @@ set(UMBRA_SOURCES
         ${UMBRA_SOURCE_DIR}/vulkan_queue.cpp
         ${UMBRA_SOURCE_DIR}/vulkan_pool.cpp
         ${UMBRA_SOURCE_DIR}/vulkan_render_graph.cpp
+        ${UMBRA_SOURCE_DIR}/vulkan_scene_graph.cpp
         ${EXTERNAL_DIR}/VulkanMemoryAllocator/src/vk_mem_alloc.h
+        ${UMBRA_SOURCE_DIR}/mesh.cpp
         )
+
+add_definitions(-DSHADER_PATH="${CMAKE_SOURCE_DIR}/shaders")
+
 add_library(umbra_visualization STATIC ${UMBRA_INCLUDES} ${UMBRA_SOURCES})
 target_include_directories(umbra_visualization PUBLIC include ${UMBRA_INCLUDE_DIR} ${EXTERNAL_DIR})
 target_link_libraries(umbra_visualization PUBLIC Vulkan::Vulkan)

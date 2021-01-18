@@ -21,3 +21,7 @@ namespace umbra::vulkan::utility{
         return true;
     }
 }
+
+namespace umbra::vulkan{
+
+}

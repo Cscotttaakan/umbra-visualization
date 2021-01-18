@@ -17,7 +17,7 @@ namespace umbra::vulkan{
         ~command_queue() = default;
         void enqueue(VkCommandBuffer command);
         void execute_batch(VkFrame frame);
-        void execute_cmd(VkCommandBuffer cmd, fence_pool f_pool, command_buffer_pool cmd_pool);
+        void execute_cmd_blocking(VkCommandBuffer cmd, std::shared_ptr<fence_pool> f_pool);
 
     private:
         std::vector<VkCommandBuffer> m_batch_buffers;

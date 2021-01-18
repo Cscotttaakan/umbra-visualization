@@ -63,10 +63,6 @@ namespace umbra::vulkan {
         if(m_command_pool){
             m_command_pool->destroy();
         }
-
-        if(m_render_graph){
-            m_render_graph->reset();
-        }
         if(m_allocator){
             vmaDestroyAllocator(m_allocator);
         }
@@ -103,35 +99,8 @@ namespace umbra::vulkan {
             m_graphics_queue = std::make_shared<command_queue>(&m_device,m_families.graphics);
             m_command_pool = std::make_shared<command_buffer_pool>(&m_device, m_families.graphics);
             result = create_allocator(&m_instance, &m_device, &m_physical_device, &m_allocator);
-            m_render_graph = std::make_shared<vulkan_render_graph>(&m_device, &m_allocator, m_command_pool);
             m_fence_pool = std::make_shared<fence_pool>(&m_device);
             m_semaphore_pool = std::make_shared<semaphore_pool>(&m_device);
-            m_frame_pool = std::make_shared<vulkan_ring_frame_pool<buffer_type::TRIPLE_BUFFER>>(m_fence_pool,m_semaphore_pool);
-            const int width = 800;
-            const int height = 600;
-            //Create rendergraph
-            auto attachment = vulkan_framebuffer_attachment::create(attachment_type::COLOR,
-                    buffer_type::SINGLE_BUFFER,
-                    width,
-                    height,
-                    1,
-                    VK_SAMPLE_COUNT_1_BIT,
-                    VK_FORMAT_R8G8B8A8_UNORM,
-                    VK_IMAGE_TILING_OPTIMAL,
-                    VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
-                    VMA_MEMORY_USAGE_GPU_ONLY,
-                    VK_IMAGE_ASPECT_COLOR_BIT,
-                    &m_device,
-                    &m_allocator,
-                    m_render_graph);
-            std::vector<vulkan_framebuffer_attachment> attachments;
-            attachments.push_back(attachment);
-            auto pass = vulkan_render_pass::create(attachments, buffer_type::SINGLE_BUFFER, &m_device, m_render_graph);
-
-            auto commands = m_render_graph->generate_render_graph_commands();
-            auto frame = m_frame_pool->acquire_next_frame();
-            m_graphics_queue->enqueue(commands);
-            m_graphics_queue->execute(frame);
 
 
         }
@@ -221,7 +190,7 @@ namespace umbra::vulkan {
         // The VK_LAYER_KHRONOS_validation contains all current validation functionality.
         // Note that on Android this layer requires at least NDK r20
 #ifdef _VULKAN_VALIDATION_ENABLE
-        const char* validationLayerName = "VK_LAYER_KHRONOS_validation";
+        std::vector<const char*> validationLayerNames = {"VK_LAYER_KHRONOS_validation", "VK_LAYER_LUNARG_api_dump"};
         const char* debugExt = VK_EXT_DEBUG_UTILS_EXTENSION_NAME;
         // Check if this layer is available at instance level
         uint32_t instanceLayerCount;
@@ -229,18 +198,23 @@ namespace umbra::vulkan {
         std::vector<VkLayerProperties> instanceLayerProperties(instanceLayerCount);
         vkEnumerateInstanceLayerProperties(&instanceLayerCount, instanceLayerProperties.data());
         bool validationLayerPresent = false;
+        for(const char * validationLayerName : validationLayerNames){
         for (VkLayerProperties layer : instanceLayerProperties) {
             if (strcmp(layer.layerName, validationLayerName) == 0) {
                 validationLayerPresent = true;
+
+                LOG(INFO) << "Using validation layer : ";
+                LOG(INFO) << validationLayerName;
+                LOG(INFO) << "\n";
                 break;
             }
         }
+        }
         if (validationLayerPresent) {
-            create_info.ppEnabledLayerNames = &validationLayerName;
-            create_info.enabledLayerCount = 1;
+            create_info.ppEnabledLayerNames = validationLayerNames.data();
+            create_info.enabledLayerCount = validationLayerNames.size();
             create_info.ppEnabledExtensionNames = &debugExt;
             create_info.enabledExtensionCount = 1;
-            LOG(INFO) << "Using KHRONOS validation layer \n";
         } else {
             LOG(WARNING) << "Validation layer VK_LAYER_KHRONOS_validation not present, validation is disabled \n";
             return UMBRA_RESULT::UMBRA_FAIL;
@@ -449,6 +423,27 @@ namespace umbra::vulkan {
             return UMBRA_RESULT::UMBRA_FAIL;
 
         return UMBRA_RESULT::UMBRA_SUCCESS;
+    }
+
+    void vulkan_device::insert_image_memory_barrier(VkCommandBuffer cmdbuffer, VkImage image, VkAccessFlags srcAccessMask, VkAccessFlags dstAccessMask, VkImageLayout oldImageLayout, VkImageLayout newImageLayout, VkPipelineStageFlags srcStageMask, VkPipelineStageFlags dstStageMask, VkImageSubresourceRange subresourceRange) {
+
+        VkImageMemoryBarrier imageMemoryBarrier{};
+        imageMemoryBarrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+        imageMemoryBarrier.srcAccessMask = srcAccessMask;
+        imageMemoryBarrier.dstAccessMask = dstAccessMask;
+        imageMemoryBarrier.oldLayout = oldImageLayout;
+        imageMemoryBarrier.newLayout = newImageLayout;
+        imageMemoryBarrier.image = image;
+        imageMemoryBarrier.subresourceRange = subresourceRange;
+
+        vkCmdPipelineBarrier(
+                cmdbuffer,
+                srcStageMask,
+                dstStageMask,
+                0,
+                0, nullptr,
+                0, nullptr,
+                1, &imageMemoryBarrier);
     }
 
 }

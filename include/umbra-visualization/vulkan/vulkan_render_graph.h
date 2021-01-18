@@ -9,21 +9,157 @@
 #include "core/umbra_types.h"
 #include "vulkan/vulkan_types.h"
 #include "VulkanMemoryAllocator/src/vk_mem_alloc.h"
-#include "vulkan_pool.h"
+#include "vulkan/vulkan_pool.h"
+#include "vulkan/vulkan_queue.h"
+#include "vulkan/vulkan_device.h"
 #include <memory>
 #include <span>
+#include <array>
+#include <set>
 namespace umbra::vulkan {
     using namespace core;
     using namespace graphics;
     using namespace utility;
     class vulkan_render_graph;
-
+    class vulkan_render_pass;
+    class vulkan_device;
     enum class attachment_type{
         INPUT = 0,
         COLOR = 1,
         DEPTH_STENCIL = 2,
         RESOLVE = 3,
         PRESERVE = 4
+    };
+
+    enum class shader_lang{
+        GLSL,
+        HLSL,
+        METAL,
+        CG
+    };
+
+    enum class shader_stages{
+        VERTEX,
+        GEOMETRY,
+        TESSELLATION_CONTROL,
+        TESSELLATION_EVALUATION,
+        FRAGMENT,
+        COMPUTE
+    };
+    struct VkShaderInfo{
+        VkShaderInfo& add_binding(VkDescriptorSetLayoutBinding binding){
+            m_layout_bindings.push_back(binding);
+            return *this;
+        };
+        VkShaderInfo& add_shader_stage(shader_stages stage, std::string shader_path){
+            m_shader_stages.insert(std::make_pair(stage,shader_path));
+            return *this;
+        }
+        std::vector<VkDescriptorSetLayoutBinding>& get_bindings(){ return m_layout_bindings;}
+        std::unordered_map<shader_stages, std::string>& get_shader_path_map(){ return m_shader_stages;}
+    private:
+        std::vector<VkDescriptorSetLayoutBinding> m_layout_bindings;
+        std::unordered_map<shader_stages, std::string> m_shader_stages;
+    };
+
+    struct VkNodeShader{
+        VkNodeShader() = default;
+        VkNodeShader(std::vector<VkDescriptorSetLayoutBinding>& bindings, VkDevice* device) : m_device(device){
+            VkDescriptorSetLayoutCreateInfo info{};
+            info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
+            info.pNext = nullptr;
+            info.flags = 0;
+            info.bindingCount = bindings.size();
+            info.pBindings = bindings.data();
+
+            auto result = vkCreateDescriptorSetLayout(*m_device, &info, nullptr, &m_layout);
+
+            std::vector<VkDescriptorPoolSize> pool_sizes;
+            pool_sizes.resize(bindings.size());
+            for(uint32_t i = 0; i < bindings.size(); ++i){
+                pool_sizes[i].type = bindings[i].descriptorType;
+                pool_sizes[i].descriptorCount = bindings[i].descriptorCount;
+            }
+
+            VkDescriptorPoolCreateInfo create_info{};
+            create_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
+            create_info.flags = 0;
+            create_info.pNext = nullptr;
+            create_info.maxSets = 1;
+            create_info.pPoolSizes = pool_sizes.data();
+            create_info.poolSizeCount = pool_sizes.size();
+
+            result = vkCreateDescriptorPool(*m_device, &create_info, nullptr, &m_pool);
+
+            VkDescriptorSetAllocateInfo descriptor_info{};
+            descriptor_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+            descriptor_info.pNext = nullptr;
+            descriptor_info.pSetLayouts = &m_layout;
+            descriptor_info.descriptorSetCount = 1;
+            descriptor_info.descriptorPool = m_pool;
+
+            result = vkAllocateDescriptorSets(*m_device, &descriptor_info, &m_set);
+        }
+
+        VkNodeShader& bind_resource(uint32_t dst_binding, uint32_t count, VkDescriptorType type, VkDescriptorBufferInfo info ){
+            VkWriteDescriptorSet write_set{};
+            write_set.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+            write_set.pNext = nullptr;
+            write_set.pBufferInfo = &info;
+            write_set.dstArrayElement = 0;
+            write_set.dstBinding = dst_binding;
+            write_set.descriptorType = type;
+            write_set.descriptorCount = count;
+            write_set.dstSet = m_set;
+            vkUpdateDescriptorSets(*m_device, count, &write_set, 0, nullptr);
+            return *this;
+        }
+
+        VkNodeShader& bind_resource(uint32_t dst_binding, uint32_t count, VkDescriptorType type, VkDescriptorImageInfo info ){
+            VkWriteDescriptorSet write_set{};
+            write_set.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+            write_set.pImageInfo = &info;
+            write_set.dstArrayElement = 0;
+            write_set.dstBinding = 0;
+            write_set.descriptorType = type;
+            write_set.descriptorCount = count;
+            write_set.dstSet = m_set;
+
+            vkUpdateDescriptorSets(*m_device, 1, &write_set, 0, nullptr);
+            return *this;
+        }
+
+        VkNodeShader& bind_resource(uint32_t dst_binding, uint32_t count, VkDescriptorType type, VkBufferView* info ){
+            VkWriteDescriptorSet write_set{};
+            write_set.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+            write_set.pTexelBufferView = info;
+            write_set.dstArrayElement = 0;
+            write_set.dstBinding = 0;
+            write_set.descriptorType = type;
+            write_set.descriptorCount = count;
+            write_set.dstSet = m_set;
+            vkUpdateDescriptorSets(*m_device, 1, &write_set, 0, nullptr);
+            return *this;
+        }
+        VkDescriptorSetLayout m_layout{VK_NULL_HANDLE};
+        VkDescriptorSet m_set{VK_NULL_HANDLE};
+        VkDescriptorPool m_pool{VK_NULL_HANDLE};
+        VkDevice* m_device{nullptr};
+    };
+
+    struct VkNodePipeline{
+        VkPipeline pipeline;
+        VkPipelineLayout pipeline_layout;
+    };
+
+    struct VkNode{
+    public:
+        VkNode(std::shared_ptr<vulkan_device> vdevice, VkRenderPass pass, VkShaderInfo& info);
+        VkNode(VkNodeShader& node);
+        VkNodeShader& shader(){ return m_shader;}
+        VkNodeShader m_shader;
+        VkNodePipeline m_pipeline;
+        std::shared_ptr<vulkan_device> m_device;
     };
 
     class vulkan_framebuffer_attachment{
@@ -40,8 +176,7 @@ namespace umbra::vulkan {
                 VkImageUsageFlags usage,
                 VkMemoryPropertyFlags properties,
                 VkImageAspectFlags aspect_flags,
-                VkDevice* device,
-                VmaAllocator* allocator,
+                std::shared_ptr<vulkan_device> vk_device,
                 std::shared_ptr<vulkan_render_graph> graph);
         const int32_t id() const{ return m_id;}
         const buffer_type btype() const{ return m_buffer_type;}
@@ -49,6 +184,12 @@ namespace umbra::vulkan {
         const VkFormat format() const{return m_format;}
         const uint32_t width() const{return m_width;}
         const uint32_t height() const{return m_height;}
+        static void save_screenshot(const char* filepath,
+                vulkan_framebuffer_attachment attachment,
+                vulkan_render_pass pass,
+                std::shared_ptr<umbra::vulkan::vulkan_device> vdevice,
+                std::shared_ptr<vulkan_render_graph> graph);
+
     private:
         int32_t m_id{-1};
         uint32_t m_width{0};
@@ -63,17 +204,24 @@ namespace umbra::vulkan {
 
     class vulkan_render_pass{
     public:
-        vulkan_render_pass(int32_t id, std::vector<uint32_t> attachments, buffer_type type, std::shared_ptr<vulkan_render_graph> graph) : m_id(id), m_attachments(attachments), m_type(type), m_graph(graph){}
-        static vulkan_render_pass create(std::vector<vulkan_framebuffer_attachment> attachments, buffer_type type, VkDevice* device, std::shared_ptr<vulkan_render_graph> graph);
+        vulkan_render_pass(int32_t id, std::vector<uint32_t> attachments, buffer_type type, std::array<float,4> clear_color, std::shared_ptr<vulkan_render_graph> graph) : m_id(id), m_attachments(attachments), m_type(type), m_clear_color(clear_color), m_graph(graph){}
+        static vulkan_render_pass& create(std::vector<vulkan_framebuffer_attachment> attachments, buffer_type type, std::array<float,4> clear_color, std::shared_ptr<vulkan_device> vk_device, std::shared_ptr<vulkan_render_graph> graph);
+        VkNode& attach_node(std::string name, VkShaderInfo& info);
+        const std::vector<VkNode>& get_nodes(){
+            return m_nodes;
+        }
         const std::string name() const{ return m_name;}
         const int32_t id() const{ return m_id;}
         const std::vector<uint32_t> attachments()const {return m_attachments;}
         const buffer_type btype() const {return m_type;}
+        const std::array<float,4> color() const {return m_clear_color;};
     private:
         std::string m_name{"Default_Renderpass"};
         int32_t m_id{-1}, m_in{-1}, m_out{-1};
         std::vector<uint32_t> m_attachments;
+        std::vector<VkNode> m_nodes;
         buffer_type m_type;
+        std::array<float,4> m_clear_color;
 
         std::shared_ptr<vulkan_render_graph> m_graph{nullptr};
     };
@@ -83,31 +231,33 @@ namespace umbra::vulkan {
 
     public:
         vulkan_render_graph(){};
-        vulkan_render_graph(VkDevice* device, VmaAllocator* allocator, std::shared_ptr<command_buffer_pool> pool) : m_device(device), m_allocator(allocator), m_pool(pool){}
+        vulkan_render_graph(std::shared_ptr<vulkan_device> device) : m_device(device){}
         void reset();
         void clear();
         void insert_image_views(std::vector<VkImageView> views);
         void insert_images(std::vector<VkImage> images);
         void insert_allocations(std::vector<VmaAllocation> allocations);
         void insert_framebuffers(std::vector<VkFramebuffer> framebuffers);
+        VkNode insert_node(std::string& name, VkRenderPass pass, VkShaderInfo& info);
         uint32_t insert_renderpass(VkRenderPass& vulkan_pass);
-        void insert_vulkan_renderpass(vulkan_render_pass pass);
+        vulkan_render_pass& insert_vulkan_renderpass(vulkan_render_pass& pass);
         void insert_attachment(vulkan_framebuffer_attachment& attachments);
         const std::span<VkImageView> get_image_views(uint32_t begin, uint32_t size);
         const std::span<VkImage> get_images(uint32_t begin, uint32_t size);
         const std::span<VmaAllocation> get_allocations(uint32_t begin, uint32_t size);
         const std::span<vulkan_render_pass> get_renderpasses(uint32_t begin, uint32_t size);
         const std::span<vulkan_framebuffer_attachment> get_attachment(uint32_t begin, uint32_t size);
+        const std::set<std::string>& node_set(){return m_node_set;}
+        VkRenderPass get_pass(uint32_t id) {return m_vulkan_render_passes[id];}
+
 
         VkCommandBuffer generate_render_graph_commands();
-
 
     // To support multi-threading
     // Create meta objects that once filled allow creation of actual vulkan objects
     private:
         std::shared_ptr<command_buffer_pool> m_pool;
-        VkDevice* m_device;
-        VmaAllocator* m_allocator;
+        std::shared_ptr<vulkan_device> m_device;
         std::vector<vulkan_render_pass> m_render_passes;
         std::vector<vulkan_framebuffer_attachment> m_attachments;
         std::vector<VkFramebuffer> m_render_graph_frame_buffers;
@@ -115,6 +265,8 @@ namespace umbra::vulkan {
         std::vector<VkImageView> m_render_graph_image_views;
         std::vector<VkImage> m_render_graph_images;
         std::vector<VmaAllocation> m_render_graph_allocations;
+        std::set<std::string> m_node_set;
+        std::vector<VkNode> m_nodes;
     };
 }
 #endif //UMBRA_VISUALIZATION_VULKAN_RENDER_GRAPH_H

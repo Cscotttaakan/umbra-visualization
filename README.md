@@ -47,3 +47,13 @@ The module is divided into four core parts:
     * Represents the actual framebuffer attachments, (possibly memory manager), objects maps
   8. Shader (Possibly compute)
     *
+    
+   
+ 
+ #### Third-Party Libraries
+ 
+ AixLog
+ 
+ GLM
+ 
+ Vulkan Memory Allocator

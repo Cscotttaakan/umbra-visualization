@@ -7,6 +7,7 @@
 
 #include <aixlog/include/aixlog.hpp>
 #include <vulkan/vulkan.h>
+#include <glm/glm.hpp>
 namespace umbra::core{
     enum class UMBRA_RESULT{
         UMBRA_SUCCESS,
@@ -96,6 +97,14 @@ namespace umbra::core{
         DOUBLE_BUFFER = 2,
         TRIPLE_BUFFER = 3
     };
+
+    enum swapchain_type{
+        HEADLESS = 1,
+        NATIVE = 2,
+        SERVER = 3
+    };
+
+
 
 }
 
