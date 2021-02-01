@@ -6,6 +6,24 @@
 #define VMA_IMPLEMENTATION
 #include "VulkanMemoryAllocator/src/vk_mem_alloc.h"
 #include <span>
+
+namespace umbra::vulkan{
+
+    VkNodeShader& VkNodeShader::bind_resource(uint32_t dst_binding, uint32_t count, VkDescriptorType type, VkDescriptorBufferInfo info ){
+        VkWriteDescriptorSet write_set{};
+        write_set.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        write_set.pNext = nullptr;
+        write_set.pBufferInfo = &info;
+        write_set.dstArrayElement = 0;
+        write_set.dstBinding = dst_binding;
+        write_set.descriptorType = type;
+        write_set.descriptorCount = count;
+        write_set.dstSet = m_set;
+        vkUpdateDescriptorSets(*m_device, count, &write_set, 0, nullptr);
+        return *this;
+    }
+
+}
 namespace umbra::vulkan {
     vulkan_framebuffer_attachment vulkan_framebuffer_attachment::create(attachment_type a_type, buffer_type b_type,
                                                        uint32_t width,
@@ -423,7 +441,7 @@ namespace umbra::vulkan {
     uint32_t vulkan_render_graph::insert_renderpass(VkRenderPass& vulkan_pass){
         m_vulkan_render_passes.push_back(vulkan_pass);
         const auto idx = m_vulkan_render_passes.size() - 1;
-        return idx == SIZE_T_MAX ? 0 : idx;
+        return idx == SIZE_MAX ? 0 : idx;
     }
 
     vulkan_render_pass& vulkan_render_graph::insert_vulkan_renderpass(vulkan_render_pass& pass){
@@ -438,7 +456,7 @@ namespace umbra::vulkan {
 
     void vulkan_render_graph::insert_attachment(vulkan_framebuffer_attachment& attachment){
         const auto idx = m_attachments.size() - 1;
-        attachment.m_id = idx == SIZE_T_MAX ? 0 : idx;
+        attachment.m_id = idx == SIZE_MAX ? 0 : idx;
         m_attachments.push_back(attachment);
     }
 
@@ -460,21 +478,23 @@ namespace umbra::vulkan {
 
     VkCommandBuffer vulkan_render_graph::generate_render_graph_commands(){
         auto command_pool = m_device->command_pool();
+        //command_pool->reset();
         auto command = command_pool->allocate_cmd_buffer(VK_COMMAND_BUFFER_LEVEL_PRIMARY);
         VkCommandBufferBeginInfo begin_info{};
         begin_info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
         //TO-DO: Use graph structure instead of for loop later on
+        vulkan_framebuffer_attachment* last_attachment;
         vkBeginCommandBuffer(command, &begin_info);
         for(auto& renderpass : m_render_passes){
                 //TO-DO: Hack using front attachment, assuming attachment and framebuffers same size
-                const auto &attachment = m_attachments[renderpass.attachments()[0]];
+                last_attachment = &m_attachments[renderpass.attachments()[0]];
                 VkRenderPassBeginInfo renderPassInfo{};
                 renderPassInfo.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
                 renderPassInfo.renderPass = m_vulkan_render_passes[renderpass.id()];
                 //Maybe triple buffered
                 renderPassInfo.framebuffer = m_render_graph_frame_buffers[renderpass.id()];
                 renderPassInfo.renderArea.offset = {0, 0};
-                renderPassInfo.renderArea.extent = VkExtent2D{attachment.width(), attachment.height()};
+                renderPassInfo.renderArea.extent = VkExtent2D{last_attachment->width(), last_attachment->height()};
 
                 std::array<VkClearValue, 2> clearValues{};
                 auto color = renderpass.color();
@@ -505,16 +525,121 @@ namespace umbra::vulkan {
             vkCmdSetScissor(command, 0, 1, &scissor);
             if(nodes.size() > 0) {
                 for (auto &node : nodes) {
-                    auto &pipeline = node.m_pipeline.pipeline;
-                    auto &descriptor_sets = node.m_shader.m_set;
-                    if (pipeline) {
+                    auto& descriptor_sets = node.m_shader.m_set;
+                    auto& pipeline = node.m_pipeline.pipeline;
+                    auto& pipeline_layout = node.m_pipeline.pipeline_layout;
+                    if (node.m_pipeline.pipeline) {
                         vkCmdBindPipeline(command, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+                        vkCmdBindDescriptorSets(command, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_layout, 0, 1, &descriptor_sets, 0, nullptr);
                         vkCmdDraw(command, 3, 1, 0, 0);
                     }
                 }
             }
             vkCmdEndRenderPass(command);
         }
+
+        if (m_swapchain) {
+            auto& src_image = m_render_graph_images[last_attachment->id()];
+            auto image = m_swapchain->image();
+            {
+                VkImageMemoryBarrier barrier{};
+                barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+                barrier.pNext = nullptr;
+                barrier.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+                barrier.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+                barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+                barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+                barrier.srcAccessMask = 0;
+                barrier.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+                barrier.image = image;
+                barrier.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+                barrier.subresourceRange.baseMipLevel = 0;
+                barrier.subresourceRange.levelCount = 1;
+                barrier.subresourceRange.baseArrayLayer = 0;
+                barrier.subresourceRange.layerCount = 1;
+                vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &barrier);
+            }
+
+            {
+                VkImageMemoryBarrier barrier{};
+                barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+                barrier.pNext = nullptr;
+                barrier.oldLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+                barrier.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+                barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+                barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+                barrier.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT;
+                barrier.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+                barrier.image = src_image;
+                barrier.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+                barrier.subresourceRange.baseMipLevel = 0;
+                barrier.subresourceRange.levelCount = 1;
+                barrier.subresourceRange.baseArrayLayer = 0;
+                barrier.subresourceRange.layerCount = 1;
+
+                vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &barrier);
+            }
+            VkOffset3D offset{};
+            offset.x = last_attachment->width();
+            offset.y = last_attachment->height();
+            offset.z = 1;
+
+            VkImageBlit region{};
+            region.dstOffsets[1] = offset;
+            region.srcOffsets[1] = offset;
+            region.dstSubresource.layerCount = 1;
+            region.dstSubresource.baseArrayLayer = 0;
+            region.dstSubresource.aspectMask = VkImageAspectFlagBits::VK_IMAGE_ASPECT_COLOR_BIT;
+            region.dstSubresource.mipLevel = 0;
+
+            region.srcSubresource.layerCount = 1;
+            region.srcSubresource.baseArrayLayer = 0;
+            region.srcSubresource.aspectMask = VkImageAspectFlagBits::VK_IMAGE_ASPECT_COLOR_BIT;
+            region.srcSubresource.mipLevel = 0;
+
+            vkCmdBlitImage(command, src_image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region, VK_FILTER_NEAREST);
+            
+            {
+                VkImageMemoryBarrier barrier{};
+                barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+                barrier.pNext = nullptr;
+                barrier.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+                barrier.newLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+                barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+                barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+                barrier.srcAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+                barrier.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT;
+                barrier.image = src_image;
+                barrier.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+                barrier.subresourceRange.baseMipLevel = 0;
+                barrier.subresourceRange.levelCount = 1;
+                barrier.subresourceRange.baseArrayLayer = 0;
+                barrier.subresourceRange.layerCount = 1;
+
+                vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, 0, 0, nullptr, 0, nullptr, 1, &barrier);
+            }
+
+            {
+                VkImageMemoryBarrier barrier{};
+                barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+                barrier.pNext = nullptr;
+                barrier.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+                barrier.newLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+                barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+                barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+                barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+                barrier.dstAccessMask = VK_ACCESS_MEMORY_READ_BIT;
+                barrier.image = image;
+                barrier.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+                barrier.subresourceRange.baseMipLevel = 0;
+                barrier.subresourceRange.levelCount = 1;
+                barrier.subresourceRange.baseArrayLayer = 0;
+                barrier.subresourceRange.layerCount = 1;
+                vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, 0, 0, nullptr, 0, nullptr, 1, &barrier);
+            }
+        
+        }
+        
         vkEndCommandBuffer(command);
         return command;
     }
@@ -652,9 +777,6 @@ namespace umbra::vulkan {
 
         VkPipelineLayoutCreateInfo pipeline_info{};
         pipeline_info.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-        pipeline_info.pNext = nullptr;
-        pipeline_info.flags = 0;
-        pipeline_info.pushConstantRangeCount = 0;
         pipeline_info.setLayoutCount = 1;
         pipeline_info.pSetLayouts = &m_shader.m_layout;
         auto result = vkCreatePipelineLayout(device, &pipeline_info, nullptr, &m_pipeline.pipeline_layout);

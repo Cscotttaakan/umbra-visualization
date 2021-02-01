@@ -8,11 +8,7 @@
 #include <vector>
 #include <set>
 #include <iostream>
-#ifdef __APPLE__
-//TO-DO: Fix me
-#define VK_USE_PLATFORM_IOS_MVK
-#include <vulkan/vulkan_ios.h>
-#endif
+
 
 namespace umbra::vulkan {
     using namespace core;
@@ -99,17 +95,16 @@ namespace umbra::vulkan {
             m_graphics_queue = std::make_shared<command_queue>(&m_device,m_families.graphics);
             m_command_pool = std::make_shared<command_buffer_pool>(&m_device, m_families.graphics);
             result = create_allocator(&m_instance, &m_device, &m_physical_device, &m_allocator);
-            m_fence_pool = std::make_shared<fence_pool>(&m_device);
-            m_semaphore_pool = std::make_shared<semaphore_pool>(&m_device);
-
-
+            m_fence_pool = std::make_shared<VkFencePool>(&m_device);
+            m_semaphore_pool = std::make_shared<VkSemaphorePool>(&m_device);
+            m_image_view_pool = std::make_shared<VkImageViewPool>(&m_device);
         }
         m_initialized = true;
         return UMBRA_RESULT::UMBRA_SUCCESS;
     }
 
     UMBRA_RESULT vulkan_device::deinit() {
-
+        return UMBRA_RESULT::UMBRA_FAIL;
     }
 
     UMBRA_RESULT vulkan_device::create_instance(VkInstance *instance, VkDebugUtilsMessengerEXT* messenger) {
@@ -118,7 +113,7 @@ namespace umbra::vulkan {
         application_info.applicationVersion = VK_MAKE_VERSION(0, 0, 1);
         application_info.pEngineName = "Umbra Visualization";
         application_info.engineVersion = VK_MAKE_VERSION(0, 0, 1);
-        application_info.apiVersion = VK_API_VERSION_1_2;
+        application_info.apiVersion = VK_API_VERSION_1_1;
         application_info.pApplicationName = "Visualization Module";
         application_info.pNext = nullptr;
 
@@ -190,7 +185,7 @@ namespace umbra::vulkan {
         // The VK_LAYER_KHRONOS_validation contains all current validation functionality.
         // Note that on Android this layer requires at least NDK r20
 #ifdef _VULKAN_VALIDATION_ENABLE
-        std::vector<const char*> validationLayerNames = {"VK_LAYER_KHRONOS_validation", "VK_LAYER_LUNARG_api_dump"};
+        std::vector<const char*> validationLayerNames = {"VK_LAYER_KHRONOS_validation"/*, "VK_LAYER_LUNARG_api_dump"*/};
         const char* debugExt = VK_EXT_DEBUG_UTILS_EXTENSION_NAME;
         // Check if this layer is available at instance level
         uint32_t instanceLayerCount;
@@ -211,10 +206,11 @@ namespace umbra::vulkan {
         }
         }
         if (validationLayerPresent) {
+            enabled_extensions.push_back(debugExt);
             create_info.ppEnabledLayerNames = validationLayerNames.data();
             create_info.enabledLayerCount = validationLayerNames.size();
-            create_info.ppEnabledExtensionNames = &debugExt;
-            create_info.enabledExtensionCount = 1;
+            create_info.ppEnabledExtensionNames = enabled_extensions.data();
+            create_info.enabledExtensionCount = enabled_extensions.size();
         } else {
             LOG(WARNING) << "Validation layer VK_LAYER_KHRONOS_validation not present, validation is disabled \n";
             return UMBRA_RESULT::UMBRA_FAIL;
@@ -292,9 +288,9 @@ namespace umbra::vulkan {
             return UMBRA_RESULT::UMBRA_FAIL;
 
         std::vector<const char*> desired_extensions{
-            "VK_KHR_portability_subset"
+            VK_KHR_SWAPCHAIN_EXTENSION_NAME
         };
-
+        
         std::vector<const char*> enabled_extensions;
         for(auto vk_extension : available_extensions){
             for(auto extension : desired_extensions){
@@ -393,6 +389,8 @@ namespace umbra::vulkan {
             return UMBRA_RESULT::UMBRA_SUCCESS;
 
         }
+
+        return UMBRA_RESULT::UMBRA_FAIL;
     }
 
     std::optional<std::vector<VkPhysicalDevice>> vulkan_device::query_gpus(VkInstance *instance) {
@@ -414,7 +412,7 @@ namespace umbra::vulkan {
 
     core::UMBRA_RESULT vulkan_device::create_allocator(VkInstance* instance, VkDevice* device, VkPhysicalDevice* physical_device, VmaAllocator* allocator){
         VmaAllocatorCreateInfo info = {};
-        info.vulkanApiVersion = VK_API_VERSION_1_2;
+        info.vulkanApiVersion = VK_API_VERSION_1_1;
         info.physicalDevice = *physical_device;
         info.device = *device;
         info.instance = *instance;

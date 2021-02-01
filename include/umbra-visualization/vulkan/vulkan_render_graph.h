@@ -12,6 +12,7 @@
 #include "vulkan/vulkan_pool.h"
 #include "vulkan/vulkan_queue.h"
 #include "vulkan/vulkan_device.h"
+#include "vulkan/vulkan_swapchain.h"
 #include <memory>
 #include <span>
 #include <array>
@@ -101,19 +102,7 @@ namespace umbra::vulkan {
             result = vkAllocateDescriptorSets(*m_device, &descriptor_info, &m_set);
         }
 
-        VkNodeShader& bind_resource(uint32_t dst_binding, uint32_t count, VkDescriptorType type, VkDescriptorBufferInfo info ){
-            VkWriteDescriptorSet write_set{};
-            write_set.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-            write_set.pNext = nullptr;
-            write_set.pBufferInfo = &info;
-            write_set.dstArrayElement = 0;
-            write_set.dstBinding = dst_binding;
-            write_set.descriptorType = type;
-            write_set.descriptorCount = count;
-            write_set.dstSet = m_set;
-            vkUpdateDescriptorSets(*m_device, count, &write_set, 0, nullptr);
-            return *this;
-        }
+        VkNodeShader& bind_resource(uint32_t dst_binding, uint32_t count, VkDescriptorType type, VkDescriptorBufferInfo info );
 
         VkNodeShader& bind_resource(uint32_t dst_binding, uint32_t count, VkDescriptorType type, VkDescriptorImageInfo info ){
             VkWriteDescriptorSet write_set{};
@@ -148,8 +137,8 @@ namespace umbra::vulkan {
     };
 
     struct VkNodePipeline{
-        VkPipeline pipeline;
-        VkPipelineLayout pipeline_layout;
+        VkPipeline pipeline{ VK_NULL_HANDLE };
+        VkPipelineLayout pipeline_layout{ VK_NULL_HANDLE };
     };
 
     struct VkNode{
@@ -160,6 +149,27 @@ namespace umbra::vulkan {
         VkNodeShader m_shader;
         VkNodePipeline m_pipeline;
         std::shared_ptr<vulkan_device> m_device;
+    };
+
+
+    typedef enum{
+        VK_GRAPH_NODE_READ_BIT = 0x00000001,
+        VK_GRAPH_NODE_WRITE_BIT = 0x00000002
+    }VK_GRAPH_NODE_FLAG_BITS;
+
+    /*
+    * A VkGraphNode represents a node within the rendergraph. All it needs is an input and output. A graph node represents a transformation
+    * on a particular piece of memory.
+    * 
+    * Currently only renderpasses exist within the graph. The input and output of these transformations are the same. The input memory location
+    * is the same location in the output.
+    * 
+    * If we wanted to add a transformation, say from a color attachment to a swapchain image
+    */
+    struct VkGraphNode {
+        uint8_t access_flag = VK_GRAPH_NODE_FLAG_BITS::VK_GRAPH_NODE_READ_BIT | VK_GRAPH_NODE_FLAG_BITS::VK_GRAPH_NODE_WRITE_BIT;
+        
+
     };
 
     class vulkan_framebuffer_attachment{
@@ -210,6 +220,11 @@ namespace umbra::vulkan {
         const std::vector<VkNode>& get_nodes(){
             return m_nodes;
         }
+
+        void attach_post_op(std::function<void(VkCommandBuffer&)> op) {
+            m_post_op = op;
+        }
+
         const std::string name() const{ return m_name;}
         const int32_t id() const{ return m_id;}
         const std::vector<uint32_t> attachments()const {return m_attachments;}
@@ -222,7 +237,7 @@ namespace umbra::vulkan {
         std::vector<VkNode> m_nodes;
         buffer_type m_type;
         std::array<float,4> m_clear_color;
-
+        std::function<void(VkCommandBuffer&)> m_post_op;
         std::shared_ptr<vulkan_render_graph> m_graph{nullptr};
     };
 
@@ -253,6 +268,9 @@ namespace umbra::vulkan {
 
         VkCommandBuffer generate_render_graph_commands();
 
+        void attach_swapchain(std::shared_ptr<vulkan_swapchain<swapchain_type::NATIVE, buffer_type::SINGLE_BUFFER>> swapchain) {
+            m_swapchain = swapchain;
+        }
     // To support multi-threading
     // Create meta objects that once filled allow creation of actual vulkan objects
     private:
@@ -267,6 +285,7 @@ namespace umbra::vulkan {
         std::vector<VmaAllocation> m_render_graph_allocations;
         std::set<std::string> m_node_set;
         std::vector<VkNode> m_nodes;
+        std::shared_ptr<vulkan_swapchain<swapchain_type::NATIVE, buffer_type::SINGLE_BUFFER>> m_swapchain;
     };
 }
 #endif //UMBRA_VISUALIZATION_VULKAN_RENDER_GRAPH_H

@@ -53,34 +53,145 @@ namespace umbra::vulkan {
         VkDevice* m_device{nullptr};
         VkFence m_fence{VK_NULL_HANDLE};
     };
-    class fence_pool{
-    public:
-        fence_pool(VkDevice* device) : m_device(device){}
-        void destroy();
-        umbra_span allocate_fences(uint32_t num_fences);
-        umbra_span allocate_fence();
-        void reallocate_fences(const umbra_span span, VkFenceCreateFlagBits fence_flags);
-        void reallocate_fence(VkFence& fence);
-        void deallocate_fences(const umbra_span span);
-        void deallocate_fence(VkFence& fence);
-        void reset_fences(const umbra_span span);
-        void reset_fence(VkFence& fence);
-        std::span<VkFence> get_fences(const umbra_span span);
-        VkFenceScoped generate_scoped_fence();
 
-    private:
-        std::vector<VkFence> m_fences;
+
+    template <class TPoolType, class TPoolTypeCreateInfo>
+    class vulkan_pool {
+    public:
+        vulkan_pool() = default;
+        umbra_span allocate(uint32_t num, TPoolTypeCreateInfo create_info) {
+            std::vector<TPoolType> pool_data{ num };
+            for (auto& data : pool_data) {
+                func_allocate(m_device, &data, create_info);
+            }
+            const uint32_t span_begin = m_data.size();
+            const uint32_t span_width = num;
+            m_data.insert(m_data.end(), pool_data.begin(), pool_data.end());
+            return umbra_span{ span_begin, span_width };
+        }
+        umbra_span allocate(TPoolTypeCreateInfo create_info) {
+            TPoolType pool_data;
+            func_allocate(m_device, &pool_data, create_info);
+            const uint32_t span_begin = m_data.size();
+            const uint32_t span_width = 1;
+            m_data.push_back();
+            return umbra_span{ span_begin, span_width };
+        }
+        void reallocate(const umbra_span span);
+        void reallocate(TPoolType& fence);
+        void deallocate(const umbra_span span);
+        void deallocate(TPoolType& type);
+        void reset(const umbra_span span);
+        void reset(TPoolType& type);
+
+        std::span<TPoolType> get_span(const umbra_span span) {
+            return std::span<TPoolType>(m_data).subspan(span.span_start, span.span_width);
+        }
+        void destroy() {
+            if (m_device) {
+                for (auto& data : m_data) {
+                    func_deallocate(m_device, &data);
+                }
+            }
+        }
+        std::span<TPoolType> get(const umbra_span span);
+    protected:
+        std::function<void(VkDevice*, TPoolType*, TPoolTypeCreateInfo&)> func_allocate;
+        std::function<void(VkDevice*, TPoolType*)> func_deallocate;
+
+        std::vector<TPoolType> m_data;
         VkDevice* m_device;
     };
 
-    class semaphore_pool{
+    using vulkan_fence_pool = vulkan_pool<VkFence, VkFenceCreateInfo>;
+
+    class VkFencePool : public vulkan_fence_pool {
     public:
-        semaphore_pool(VkDevice* device) : m_device(device){}
-        umbra_span allocate_semaphores(uint32_t num_semaphores);
-        umbra_span allocate_semaphore(VkFenceCreateFlagBits fence_flags);
+        VkFencePool() = default;
+        VkFencePool(VkDevice* device){
+            m_device = device;
+            func_allocate = [](VkDevice* device, VkFence* fence, VkFenceCreateInfo& info) {
+                vkCreateFence(*device, &info, nullptr, fence);
+            };
+
+            func_deallocate = [](VkDevice* device, VkFence* fence) {
+                if (device) {
+                    vkDestroyFence(*device, *fence, nullptr);
+                    *fence = VK_NULL_HANDLE;
+                }
+            };
+        }
+
+        static VkFenceCreateInfo create_info() {
+            VkFenceCreateInfo info{};
+            info.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
+            info.flags = 0;
+            info.pNext = nullptr;
+            return info;
+        }
+
+        VkFenceScoped generate_scoped_fence() {
+            VkFenceCreateInfo info = create_info();
+            VkFence fence{ VK_NULL_HANDLE };
+            func_allocate(m_device, &fence, info);
+            return VkFenceScoped(fence, m_device);
+        }
+    };
+
+    using vulkan_semaphore_pool = vulkan_pool<VkSemaphore, VkSemaphoreCreateInfo>;
+
+    class VkSemaphorePool : public vulkan_semaphore_pool{
+    public:
+        VkSemaphorePool() = default;
+        VkSemaphorePool(VkDevice* device) {
+            m_device = device;
+            func_allocate = [](VkDevice* device, VkSemaphore* semaphore, VkSemaphoreCreateInfo& info) {
+                vkCreateSemaphore(*device, &info, nullptr, semaphore);
+            };
+
+            func_deallocate = [](VkDevice* device, VkSemaphore* semaphore) {
+                if (device) {
+                    vkDestroySemaphore(*device, *semaphore, nullptr);
+                    *semaphore = VK_NULL_HANDLE;
+                }
+            };
+        }
+
+        static VkSemaphoreCreateInfo create_info() {
+            VkSemaphoreCreateInfo create_info{};
+            create_info.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
+            create_info.pNext = nullptr;
+            create_info.flags = 0;
+            return create_info;
+        }
+
     private:
-        std::vector<VkSemaphore> m_semaphores;
-        VkDevice* m_device;
+    };
+
+    using vulkan_image_view_pool = vulkan_pool<VkImageView, VkImageViewCreateInfo>;
+    class VkImageViewPool : public vulkan_image_view_pool {
+    public:
+        VkImageViewPool() = default;
+        VkImageViewPool(VkDevice* device) {
+            m_device = device;
+            func_allocate = [](VkDevice* device, VkImageView* image_view, VkImageViewCreateInfo& info) {
+                vkCreateImageView(*device, &info, nullptr, image_view);
+            };
+
+            func_deallocate = [](VkDevice* device, VkImageView* image_view) {
+                if (device) {
+                    vkDestroyImageView(*device, *image_view, nullptr);
+                    *image_view = VK_NULL_HANDLE;
+                }
+            };
+        }
+
+        static VkImageViewCreateInfo create_info() {
+            VkImageViewCreateInfo create_info{};
+            return create_info;
+        }
+
+    private:
     };
 }
 

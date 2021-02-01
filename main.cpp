@@ -4,6 +4,7 @@
 #include <iostream>
 #include <filesystem>
 #include <umbra-visualization/vulkan/vulkan_device.h>
+#include <umbra-visualization/vulkan/vulkan_render_graph.h>
 #include <umbra-visualization/vulkan/vulkan_swapchain.h>
 #include <umbra-visualization/core/umbra_types.h>
 #include <umbra-visualization/geometry/mesh.h>
@@ -14,18 +15,43 @@
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtx/hash.hpp>
+#include "renderdoc/app/renderdoc_app.h"
+
+#include "glfw/include/GLFW/glfw3.h"
+
+#ifdef _WIN32
+#define GLFW_EXPOSE_NATIVE_WIN32
+#endif
+#include "glfw/include/GLFW/glfw3native.h"
+
+RENDERDOC_API_1_1_2* rdoc_api = NULL;
 using namespace umbra::core;
 using namespace umbra::geometry;
 using namespace umbra::vulkan;
 using namespace umbra::graphics;
 int main(){
 
+    if (!glfwInit())
+    {
+        // Initialization failed
+    }
+
+    GLFWwindow* window = glfwCreateWindow(800, 600, "My Title", NULL, NULL);
+    if (!window)
+    {
+        // Window or OpenGL context creation failed
+    }
+
+    auto native_handle = glfwGetWin32Window(window);
+
     logger::init();
     std::shared_ptr<vulkan_device> device = std::make_shared<vulkan_device>();
     device->init();
     std::shared_ptr<vulkan_render_graph> graph = std::make_shared<vulkan_render_graph>(device);
-    std::shared_ptr<vulkan_swapchain<swapchain_type::HEADLESS, buffer_type::SINGLE_BUFFER>> headless_swapchain =
-            std::make_shared<vulkan_swapchain<swapchain_type::HEADLESS, buffer_type::SINGLE_BUFFER>>(device);
+    std::shared_ptr<vulkan_swapchain<swapchain_type::NATIVE, buffer_type::SINGLE_BUFFER>> headless_swapchain =
+            std::make_shared<vulkan_swapchain<swapchain_type::NATIVE, buffer_type::SINGLE_BUFFER>>(device,native_handle);
+    headless_swapchain->create(800, 600, false);
+    graph->attach_swapchain(headless_swapchain);
     // Construct renderpasses here
 
     const int width = 800;
@@ -48,7 +74,7 @@ int main(){
             attachments.push_back(attachment);
             std::array<float,4> color = {1.0f,0.5f,1.0f,1.0f};
             auto& pass = vulkan_render_pass::create(attachments, buffer_type::SINGLE_BUFFER, color, device, graph);
-
+            
             std::filesystem::path shader_path{SHADER_PATH};
             std::filesystem::path vert_path{shader_path.string() / std::filesystem::path("vert.spv")};
             std::filesystem::path frag_path{shader_path.string() / std::filesystem::path("frag.spv")};
@@ -68,19 +94,38 @@ int main(){
             shader_node.bind_resource(0,1, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, camera_buffer.descriptor_info());
 
             scene_uniform ubo{};
-            ubo.model = glm::rotate(glm::mat4(1.0f), glm::radians(30.0f), glm::vec3(0.0f, 0.0f, 1.0f));
+            ubo.model = glm::rotate(glm::mat4(1.0f), glm::radians(60.0f), glm::vec3(0.0f, 1.0f, 0.0f));
             ubo.view = glm::lookAt(glm::vec3(2.0f, 2.0f, 2.0f), glm::vec3(0.0f, 0.0f, 0.0f), glm::vec3(0.0f, 0.0f, 1.0f));
-            ubo.projection = glm::perspective(glm::radians(45.0f), 800.0f / (float) 600.0f, 0.1f, 10.0f);
+            ubo.projection = glm::perspective(glm::radians(45.0f), 800.0f / 600.0f, 0.1f, 10.0f);
             ubo.projection[1][1] *= -1;
+
 
             camera_buffer.update(ubo);
 
-            auto commands = graph->generate_render_graph_commands();
-            auto frame = headless_swapchain->acquire_next_frame();
-            auto graphics_queue = device->graphics_queue();
-            graphics_queue->enqueue(commands);
-            graphics_queue->execute_batch(frame);
-            frame.wait();
+            if (HMODULE mod = GetModuleHandleA("renderdoc.dll"))
+            {
+                pRENDERDOC_GetAPI RENDERDOC_GetAPI =
+                    (pRENDERDOC_GetAPI)GetProcAddress(mod, "RENDERDOC_GetAPI");
+                int ret = RENDERDOC_GetAPI(eRENDERDOC_API_Version_1_1_2, (void**)&rdoc_api);
+                assert(ret == 1);
+            }
+
+            if (rdoc_api) rdoc_api->StartFrameCapture(NULL, NULL);
+
+
+                auto graphics_queue = device->graphics_queue();
+                //Kind of sketch since you need to acquire frame before generated commands but ok
+                auto frame = headless_swapchain->acquire_next_frame();
+                auto commands = graph->generate_render_graph_commands();
+                graphics_queue->enqueue(commands);
+                graphics_queue->execute_batch(frame);
+                frame.wait();
+                headless_swapchain->present_frame(frame);
+                //Present frame
+            if (rdoc_api) rdoc_api->EndFrameCapture(NULL, NULL);
+            
             vulkan_framebuffer_attachment::save_screenshot("renderpass.ppm", attachment, pass, device, graph);
+
+            glfwTerminate();
     return 0;
 }

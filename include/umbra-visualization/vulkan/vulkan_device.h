@@ -5,11 +5,11 @@
 #ifndef UMBRA_VISUALIZATION_VULKAN_DEVICE_H
 #define UMBRA_VISUALIZATION_VULKAN_DEVICE_H
 
-#include "vulkan/vulkan.h"
+
 #include "umbra-visualization/graphics/device.h"
 #include "umbra-visualization/vulkan/vulkan_queue.h"
 #include "umbra-visualization/vulkan/vulkan_pool.h"
-#include "umbra-visualization/vulkan/vulkan_render_graph.h"
+//#include "umbra-visualization/vulkan/vulkan_render_graph.h"
 #include "umbra-visualization/vulkan/vulkan_sync.h"
 #include "VulkanMemoryAllocator/src/vk_mem_alloc.h"
 #include <optional>
@@ -23,7 +23,7 @@ namespace umbra::vulkan {
         int present{-1};
     };
 
-class vulkan_render_graph;
+//class vulkan_render_graph;
 class vulkan_device : public graphics::device{
 public:
     virtual ~vulkan_device() override;
@@ -50,6 +50,11 @@ public:
         auto result = vmaCreateBuffer(m_allocator, &buffer_info, &allocation_info, &buffer.buffer, &buffer.allocation, nullptr);
         return buffer;
     }
+
+    template <typename TVertexType> 
+    VkMeshBuffer<TVertexType> create_vertex_buffer(std::vector<TVertexType>& vertex_buffer) {
+
+    }
     static core::UMBRA_RESULT create_instance(VkInstance* instance, VkDebugUtilsMessengerEXT* messenger);
     static core::UMBRA_RESULT create_device(VkInstance* instance, VkDevice* logical_device, VkPhysicalDevice* physical_device, VkQueueFamilyIndices* indices);
     static std::optional<std::vector<VkPhysicalDevice>> query_gpus(VkInstance* instance);
@@ -69,8 +74,9 @@ public:
     VkDevice device(){return m_device;}
     VkPhysicalDevice physical_device(){return m_physical_device;}
     VmaAllocator allocator(){return m_allocator;}
-    std::shared_ptr<fence_pool> f_pool(){return m_fence_pool;}
-    std::shared_ptr<semaphore_pool> s_pool(){ return m_semaphore_pool;}
+    VkQueueFamilyIndices& family() { return m_families; }
+    std::shared_ptr<VkFencePool> f_pool(){return m_fence_pool;}
+    std::shared_ptr<VkSemaphorePool> s_pool(){ return m_semaphore_pool;}
     std::shared_ptr<command_queue> graphics_queue(){ return m_graphics_queue;}
     std::shared_ptr<command_buffer_pool> command_pool() {return m_command_pool;}
 private:
@@ -83,8 +89,9 @@ private:
     VmaAllocator m_allocator;
     std::shared_ptr<command_queue> m_graphics_queue;
     std::shared_ptr<command_buffer_pool> m_command_pool;
-    std::shared_ptr<fence_pool> m_fence_pool;
-    std::shared_ptr<semaphore_pool> m_semaphore_pool;
+    std::shared_ptr<VkFencePool> m_fence_pool;
+    std::shared_ptr<VkSemaphorePool> m_semaphore_pool;
+    std::shared_ptr<VkImageViewPool> m_image_view_pool;
     bool m_initialized{false};
 };
 

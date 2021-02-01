@@ -45,56 +45,6 @@ namespace umbra::vulkan{
 
 //Fence pool
 namespace umbra::vulkan{
-    void fence_pool::destroy(){
-        for(auto fence : m_fences){
-            vkDestroyFence(*m_device, fence, nullptr);
-        }
-    }
-    umbra_span fence_pool::allocate_fences(uint32_t num_fences){
-        VkFenceCreateInfo info{};
-        info.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
-        info.flags = 0;
-        info.pNext = nullptr;
 
-        std::vector<VkFence> fences{num_fences, VK_NULL_HANDLE};
-        vkCreateFence(*m_device, &info, nullptr, fences.data());
-        const uint32_t span_begin = m_fences.size();
-        const uint32_t span_width = num_fences;
-        m_fences.insert(m_fences.end(), fences.begin(), fences.end());
-        return umbra_span{span_begin, span_width};
-    }
-    umbra_span fence_pool::allocate_fence(){
-        VkFenceCreateInfo info{};
-        info.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
-        info.flags = 0;
-        info.pNext = nullptr;
-
-        VkFence fence{VK_NULL_HANDLE};
-        vkCreateFence(*m_device, &info, nullptr, &fence);
-        const uint32_t span_begin = m_fences.size();
-        const uint32_t span_width = 1;
-        m_fences.push_back(fence);
-        return umbra_span{span_begin, span_width};
-    }
-    void reallocate_fences(std::span<VkFence>& fences, VkFenceCreateFlagBits fence_flags);
-    void reallocate_fence(VkFence& fence);
-    void deallocate_fences(std::span<VkFence>& fences);
-    void deallocate_fence(VkFence& fence);
-    void reset_fences(std::span<VkFence>& fences);
-    void reset_fence(VkFence& fence);
-
-    VkFenceScoped fence_pool::generate_scoped_fence(){
-        VkFenceCreateInfo info{};
-        info.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
-        info.flags = 0;
-        info.pNext = nullptr;
-
-        VkFence fence{VK_NULL_HANDLE};
-        vkCreateFence(*m_device, &info, nullptr, &fence);
-        return VkFenceScoped(fence,m_device);
-    }
-
-    std::span<VkFence> fence_pool::get_fences(const umbra_span span){
-        return std::span<VkFence>(m_fences).subspan(span.span_start, span.span_width);
-    }
+    
 }

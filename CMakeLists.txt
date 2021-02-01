@@ -9,6 +9,9 @@ find_package(Vulkan)
 message("Using vulkan library: ${Vulkan_LIBRARIES}")
 set(EXTERNAL_DIR ${CMAKE_CURRENT_SOURCE_DIR}/external)
 
+set(GLFW_DIR ${EXTERNAL_DIR}/glfw)
+set(GLFW_INCLUDE_DIR ${GLFW_DIR}/include)
+add_subdirectory(${GLFW_DIR})
 
 set(UMBRA_INCLUDES
         ${UMBRA_INCLUDE_DIR}/core/umbra_types.h
@@ -24,7 +27,6 @@ set(UMBRA_INCLUDES
         ${UMBRA_INCLUDE_DIR}/vulkan/vulkan_render_graph.h
         ${UMBRA_INCLUDE_DIR}/vulkan/vulkan_sync.h
         ${UMBRA_INCLUDE_DIR}/vulkan/vulkan_swapchain.h
-        ${UMBRA_INCLUDE_DIR}/vulkan/vulkan_scene_graph.h
         )
 
 set(UMBRA_SOURCES
@@ -34,16 +36,15 @@ set(UMBRA_SOURCES
         ${UMBRA_SOURCE_DIR}/vulkan_queue.cpp
         ${UMBRA_SOURCE_DIR}/vulkan_pool.cpp
         ${UMBRA_SOURCE_DIR}/vulkan_render_graph.cpp
-        ${UMBRA_SOURCE_DIR}/vulkan_scene_graph.cpp
         ${EXTERNAL_DIR}/VulkanMemoryAllocator/src/vk_mem_alloc.h
         ${UMBRA_SOURCE_DIR}/mesh.cpp
         )
 
-add_definitions(-DSHADER_PATH="${CMAKE_SOURCE_DIR}/shaders")
+add_definitions(-DSHADER_PATH="${CMAKE_SOURCE_DIR}/shaders" -DUNICODE -D_UNICODE)
 
 add_library(umbra_visualization STATIC ${UMBRA_INCLUDES} ${UMBRA_SOURCES})
-target_include_directories(umbra_visualization PUBLIC include ${UMBRA_INCLUDE_DIR} ${EXTERNAL_DIR})
-target_link_libraries(umbra_visualization PUBLIC Vulkan::Vulkan)
+target_include_directories(umbra_visualization PUBLIC include ${UMBRA_INCLUDE_DIR} ${EXTERNAL_DIR} )
+target_link_libraries(umbra_visualization PUBLIC Vulkan::Vulkan glfw)
 set_target_properties(umbra_visualization PROPERTIES LINKER_LANGUAGE CXX)
 target_compile_definitions(umbra_visualization PRIVATE -D_VULKAN_VALIDATION_ENABLE)
 

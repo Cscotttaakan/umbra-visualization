@@ -104,6 +104,12 @@ namespace umbra::core{
         SERVER = 3
     };
 
+    enum multi_view {
+        SINGLE_VIEW = 1,
+        DOUBLE_VIEW = 2,
+        TRIPLE_VIEW = 3
+    };
+
 
 
 }
