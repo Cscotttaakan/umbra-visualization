@@ -9,17 +9,59 @@
 #include <span>
 namespace umbra::vulkan {
     using namespace umbra::core;
+    using namespace umbra::vulkan::utility;
+    template <int TBufferCount>
     class command_buffer_pool {
     public:
         command_buffer_pool() = default;
-        command_buffer_pool(VkDevice *device, int queue_family_index);
-        void destroy();
-        VkCommandBuffer allocate_cmd_buffer(VkCommandBufferLevel level);
-        void reset();
+        VkCommandBuffer cycle() {
+            VkCommandBuffer curr_command = m_ring_buffer[m_cycle];
+            m_cycle = (m_cycle + 1) % TBufferCount;
+            return curr_command;
+        }
+        command_buffer_pool(VkDevice* device, int queue_family_index) {
+            m_device = device;
+            VkCommandPoolCreateInfo cmd_pool_info = {};
+            cmd_pool_info.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
+            cmd_pool_info.pNext = NULL;
+            cmd_pool_info.queueFamilyIndex = queue_family_index;
+            cmd_pool_info.flags = 0;
+            auto result = vkCreateCommandPool(*m_device, &cmd_pool_info, nullptr, &m_pool);
+            for (uint32_t i = 0; i < TBufferCount; ++i) {
+                m_ring_buffer.push_back(allocate_cmd_buffer(VK_COMMAND_BUFFER_LEVEL_PRIMARY));
+            }
+            VK_CHECK_SUCCESS(result, "Unable to create command pool.");
+        }
+
+        void destroy() {
+            if (m_pool && m_device)
+                vkDestroyCommandPool(*m_device, m_pool, nullptr);
+        }
+
+        VkCommandBuffer allocate_cmd_buffer(VkCommandBufferLevel level) {
+            VkCommandBuffer cmd{ VK_NULL_HANDLE };
+
+            VkCommandBufferAllocateInfo info = {};
+            info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
+            info.pNext = NULL;
+            info.commandPool = m_pool;
+            info.level = level;
+            info.commandBufferCount = 1;
+            auto result = vkAllocateCommandBuffers(*m_device, &info, &cmd);
+            VK_CHECK_SUCCESS(result, "Unable to create command buffer.");
+            return cmd;
+        }
+
+        void reset() {
+            auto result = vkResetCommandPool(*m_device, m_pool, VK_COMMAND_POOL_RESET_RELEASE_RESOURCES_BIT);
+            VK_CHECK_SUCCESS(result, "Unable to reset command pool.");
+        }
 
     private:
+        uint32_t m_cycle{ 0 };
         VkCommandPool m_pool{VK_NULL_HANDLE};
         VkDevice* m_device{nullptr};
+        std::vector<VkCommandBuffer> m_ring_buffer;
     };
 
     class VkFenceScoped{

@@ -14,25 +14,48 @@ namespace umbra::vulkan{
     }
 
     void command_queue::execute_batch(VkFrame frame){
-        auto& fence = frame.fence;
-        auto& acquire_sem = frame.acquire_sem;
-        auto& render_sem = frame.render_sem;
+        if (m_batch_buffers.size() > 0) {
 
-        VkPipelineStageFlags dst_stage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
-        //TO-DO: Wait before submit
-        VkSubmitInfo submit_info{};
-        submit_info.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
-        submit_info.pNext = nullptr;
-        submit_info.commandBufferCount = m_batch_buffers.size();
-        submit_info.pCommandBuffers = m_batch_buffers.data();
-        submit_info.pWaitSemaphores = &acquire_sem;
-        submit_info.pWaitDstStageMask = &dst_stage;
-        submit_info.pSignalSemaphores = &render_sem;
-        submit_info.signalSemaphoreCount = 1;
-        submit_info.waitSemaphoreCount = 1;
+            auto& fence = frame.fence;
+            auto& acquire_sem = frame.acquire_sem;
+            auto& render_sem = frame.render_sem;
 
-        vkQueueSubmit(m_queue, 1, &submit_info, fence);
-        m_batch_buffers.clear();
+            VkPipelineStageFlags dst_stage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+            //TO-DO: Wait before submit
+            VkSubmitInfo submit_info{};
+            submit_info.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+            submit_info.pNext = nullptr;
+            submit_info.commandBufferCount = m_batch_buffers.size();
+            submit_info.pCommandBuffers = m_batch_buffers.data();
+            submit_info.pWaitSemaphores = &acquire_sem;
+            submit_info.pWaitDstStageMask = &dst_stage;
+            submit_info.pSignalSemaphores = &render_sem;
+            submit_info.signalSemaphoreCount = 1;
+            submit_info.waitSemaphoreCount = 1;
+
+            vkQueueSubmit(m_queue, 1, &submit_info, fence);
+            m_batch_buffers.clear();
+        }
+    }
+
+    void command_queue::execute_batch() {
+        if (m_batch_buffers.size() > 0) {
+            VkPipelineStageFlags dst_stage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+            //TO-DO: Wait before submit
+            VkSubmitInfo submit_info{};
+            submit_info.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+            submit_info.pNext = nullptr;
+            submit_info.commandBufferCount = m_batch_buffers.size();
+            submit_info.pCommandBuffers = m_batch_buffers.data();
+            submit_info.pWaitSemaphores = nullptr;
+            submit_info.pWaitDstStageMask = nullptr;
+            submit_info.pSignalSemaphores = nullptr;
+            submit_info.signalSemaphoreCount = 0;
+            submit_info.waitSemaphoreCount = 0;
+
+            vkQueueSubmit(m_queue, 1, &submit_info, VK_NULL_HANDLE);
+            m_batch_buffers.clear();
+        }
     }
 
     void command_queue::execute_cmd_blocking(VkCommandBuffer cmd, std::shared_ptr<VkFencePool> f_pool){

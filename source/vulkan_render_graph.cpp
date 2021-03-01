@@ -19,7 +19,7 @@ namespace umbra::vulkan{
         write_set.descriptorType = type;
         write_set.descriptorCount = count;
         write_set.dstSet = m_set;
-        vkUpdateDescriptorSets(*m_device, count, &write_set, 0, nullptr);
+        vkUpdateDescriptorSets(m_device, 1, &write_set, 0, nullptr);
         return *this;
     }
 
@@ -478,8 +478,8 @@ namespace umbra::vulkan {
 
     VkCommandBuffer vulkan_render_graph::generate_render_graph_commands(){
         auto command_pool = m_device->command_pool();
-        //command_pool->reset();
-        auto command = command_pool->allocate_cmd_buffer(VK_COMMAND_BUFFER_LEVEL_PRIMARY);
+        command_pool->reset();
+        auto command = command_pool->cycle();
         VkCommandBufferBeginInfo begin_info{};
         begin_info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
         //TO-DO: Use graph structure instead of for loop later on
@@ -523,15 +523,22 @@ namespace umbra::vulkan {
             vkCmdBeginRenderPass(command, &renderPassInfo, VK_SUBPASS_CONTENTS_INLINE);
             vkCmdSetViewport(command, 0, 1, &view_port);
             vkCmdSetScissor(command, 0, 1, &scissor);
+
             if(nodes.size() > 0) {
                 for (auto &node : nodes) {
                     auto& descriptor_sets = node.m_shader.m_set;
                     auto& pipeline = node.m_pipeline.pipeline;
                     auto& pipeline_layout = node.m_pipeline.pipeline_layout;
+                    auto& meshes = node.m_meshes;
                     if (node.m_pipeline.pipeline) {
                         vkCmdBindPipeline(command, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
                         vkCmdBindDescriptorSets(command, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_layout, 0, 1, &descriptor_sets, 0, nullptr);
-                        vkCmdDraw(command, 3, 1, 0, 0);
+                        for (auto& mesh : meshes) {
+                            VkDeviceSize offsets[] = { 0 };
+                            vkCmdBindVertexBuffers(command, 0, 1, &mesh.vertices.buffer, &offsets[0]);
+                            vkCmdBindIndexBuffer(command, mesh.indices.buffer, 0, VK_INDEX_TYPE_UINT32);
+                            vkCmdDrawIndexed(command, mesh.indices.count, 1, 0, 0, 0);
+                        }
                     }
                 }
             }
@@ -637,7 +644,6 @@ namespace umbra::vulkan {
                 barrier.subresourceRange.layerCount = 1;
                 vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, 0, 0, nullptr, 0, nullptr, 1, &barrier);
             }
-        
         }
         
         vkEndCommandBuffer(command);
@@ -662,7 +668,7 @@ namespace umbra::vulkan {
             shader_bytecode bytecode = read_file(pair.second);
             shader_bytecodes.insert(std::make_pair(pair.first, bytecode));
         }
-        m_shader = VkNodeShader(bindings, &device);
+        m_shader = VkNodeShader(bindings, device);
         std::unordered_map<shader_stages, VkShaderModule> shader_modules;
         for(auto& pair : shader_bytecodes){
             shader_stages stage = pair.first;
@@ -697,10 +703,9 @@ namespace umbra::vulkan {
 
         std::vector<VkVertexInputAttributeDescription> descriptions{
                 {0,0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(geometry::vertex,pos)},
-                {0,1, VK_FORMAT_R32G32B32_SFLOAT, offsetof(geometry::vertex,norm)},
-                {0,2, VK_FORMAT_R32G32B32_SFLOAT, offsetof(geometry::vertex,tangent)},
-                {0,3, VK_FORMAT_R32G32B32_SFLOAT, offsetof(geometry::vertex,bitangent)},
-                {0,4, VK_FORMAT_R32G32_SFLOAT, offsetof(geometry::vertex,texcoord)}
+                {1,0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(geometry::vertex,norm)},
+                {2,0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(geometry::vertex,color)},
+                {3,0, VK_FORMAT_R32G32_SFLOAT, offsetof(geometry::vertex,texcoord)}
         };
 
         VkVertexInputBindingDescription binding_description = get_binding_description<geometry::vertex>();
@@ -712,12 +717,11 @@ namespace umbra::vulkan {
         vertex_input_create_info.vertexAttributeDescriptionCount = 0;
         vertex_input_create_info.pVertexBindingDescriptions = nullptr;
         vertex_input_create_info.pVertexAttributeDescriptions = nullptr;
-        /*
         vertex_input_create_info.pVertexAttributeDescriptions = descriptions.data();
         vertex_input_create_info.vertexAttributeDescriptionCount = descriptions.size();
         vertex_input_create_info.pVertexBindingDescriptions = &binding_description;
         vertex_input_create_info.vertexBindingDescriptionCount = 1;
-         */
+         
 
         VkPipelineInputAssemblyStateCreateInfo assembly_state_info{};
         assembly_state_info.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;

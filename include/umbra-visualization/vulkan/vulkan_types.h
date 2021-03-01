@@ -27,7 +27,6 @@ namespace umbra::vulkan{
     using namespace umbra::geometry;
     using namespace umbra::utility;
 
-
     struct scene_uniform{
         alignas(16) glm::mat4 model;
         alignas(16) glm::mat4 view;
@@ -54,61 +53,6 @@ namespace umbra::vulkan{
     private:
     };
 
-    struct VkMesh{
-        VkBuffer buffer;
-        VmaAllocation allocation;
-    };
-    template <typename TUniformType>
-    struct VkUniformBuffer{
-        static constexpr size_t stride = sizeof(TUniformType);
-        VkBuffer buffer {VK_NULL_HANDLE};
-        VmaAllocation allocation;
-        VmaAllocator* allocator{nullptr};
-        void update(TUniformType& buffer_data){
-            if(allocator && buffer) {
-                void* data;
-                vmaMapMemory(*allocator, allocation,&data);
-                memcpy(data, &buffer_data, stride);
-                vmaUnmapMemory(*allocator,allocation);
-            }
-        }
-
-        VkDescriptorBufferInfo descriptor_info(){
-            VkDescriptorBufferInfo info{};
-            info.buffer = buffer;
-            info.offset = 0;
-            info.range = stride;
-            return info;
-        }
-    };
-
-    template <typename TMeshAttributeType>
-    struct VkMeshBuffer {
-        static constexpr size_t stride = sizeof(TMeshAttributeType);
-        VkBuffer buffer{ VK_NULL_HANDLE };
-        VmaAllocation allocation;
-        VmaAllocator* allocator{ nullptr };
-        /*
-        void update(std::vector<TUniformType>& buffer_data) {
-            if (allocator && buffer) {
-                void* data;
-                vmaMapMemory(*allocator, allocation, &data);
-                memcpy(data, buffer_data.data(), stride * buffer_data.size());
-                vmaUnmapMemory(*allocator, allocation);
-            }
-        }
-        */
-        VkDescriptorBufferInfo descriptor_info() {
-            VkDescriptorBufferInfo info{};
-            info.buffer = buffer;
-            info.offset = 0;
-            info.range = stride;
-
-            return info;
-        }
-
-    };
-
     struct VkTexture{
         VkImage image;
         VmaAllocation allocation;
@@ -128,9 +72,5 @@ namespace umbra::vulkan{
 
         return bindingDescription;
     }
-
-
-    using VkSceneBuffer = VkUniformBuffer<scene_uniform>;
-    using VkLightBuffer = VkUniformBuffer<lighting_uniform>;
 }
 #endif //UMBRA_VISUALIZATION_VULKAN_TYPES_H

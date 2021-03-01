@@ -8,6 +8,7 @@
 #include <vector>
 #include <set>
 #include <iostream>
+#include <thread>
 
 
 namespace umbra::vulkan {
@@ -93,7 +94,10 @@ namespace umbra::vulkan {
             }
 
             m_graphics_queue = std::make_shared<command_queue>(&m_device,m_families.graphics);
-            m_command_pool = std::make_shared<command_buffer_pool>(&m_device, m_families.graphics);
+            m_command_pool = std::make_shared<command_buffer_pool<SINGLE_BUFFER>>(&m_device, m_families.graphics);
+            m_transfer_queue = std::make_shared<command_queue>(&m_device, m_families.transfer);
+            m_transfer_command_pool = std::make_shared<command_buffer_pool<SINGLE_BUFFER>>(&m_device, m_families.transfer);
+
             result = create_allocator(&m_instance, &m_device, &m_physical_device, &m_allocator);
             m_fence_pool = std::make_shared<VkFencePool>(&m_device);
             m_semaphore_pool = std::make_shared<VkSemaphorePool>(&m_device);
@@ -231,7 +235,6 @@ namespace umbra::vulkan {
         populateDebugMessengerCreateInfo(createInfo);
         if(!VK_CHECK_SUCCESS(CreateDebugUtilsMessengerEXT(*instance, &createInfo, nullptr, messenger)))
             return UMBRA_RESULT::UMBRA_FAIL;
-
 #endif
         return UMBRA_RESULT::UMBRA_SUCCESS;
 
@@ -309,6 +312,7 @@ namespace umbra::vulkan {
         uint32_t queue_family_count{0};
         VkQueueFlags graphics_flag{VK_QUEUE_GRAPHICS_BIT};
         VkQueueFlags compute_flag{VK_QUEUE_COMPUTE_BIT};
+        VkQueueFlags transfer_flag{ VK_QUEUE_TRANSFER_BIT };
         vkGetPhysicalDeviceQueueFamilyProperties(*physical_device, &queue_family_count, nullptr);
 
         if (queue_family_count == 0) {
@@ -328,13 +332,18 @@ namespace umbra::vulkan {
         for (uint32_t index = 0; index < queue_families.size(); ++index) {
             const auto queue_family = queue_families[index];
             if (queue_family.queueCount > 0 && queue_family.queueFlags) {
-                if (queue_family.queueFlags & graphics_flag != 0) {
+                if (queue_family.queueFlags & graphics_flag) {
                     indices->graphics = index;
-                    indices->present = index;
-                } else if (queue_family.queueFlags & compute_flag != 0) {
+                    //indices->present = index;
+                }/*
+                else if (queue_family.queueFlags & compute_flag) {
                     indices->compute = index;
+                }*/
+                else if (queue_family.queueFlags & transfer_flag){
+                    indices->transfer = index;
                 }
             }
+        }
 
             std::vector<helpers::queue_info> queue_infos;
             if (indices->graphics < 0 ) {
@@ -350,6 +359,14 @@ namespace umbra::vulkan {
             }else{
                 queue_infos.push_back(
                         helpers::queue_info{(uint32_t) indices->compute, std::vector<float>(1, 1.0f)});
+            }
+
+            if (indices->transfer < 0) {
+                LOG(WARNING) << "Transfer queue unsupported.\n";
+            }
+            else {
+                queue_infos.push_back(
+                    helpers::queue_info{ (uint32_t)indices->transfer, std::vector<float>(1, 1.0f) });
             }
 
             std::vector<VkDeviceQueueCreateInfo> queue_create_infos;
@@ -387,10 +404,6 @@ namespace umbra::vulkan {
 
             LOG(INFO) << "Successfully created Vulkan Device.\n";
             return UMBRA_RESULT::UMBRA_SUCCESS;
-
-        }
-
-        return UMBRA_RESULT::UMBRA_FAIL;
     }
 
     std::optional<std::vector<VkPhysicalDevice>> vulkan_device::query_gpus(VkInstance *instance) {
@@ -442,6 +455,65 @@ namespace umbra::vulkan {
                 0, nullptr,
                 0, nullptr,
                 1, &imageMemoryBarrier);
+    }
+
+    void vulkan_device::create_buffer(VmaAllocator allocator, VkBuffer& buffer,
+        VmaAllocation& allocation,
+        size_t buffer_size,
+        VkBufferUsageFlagBits usage_flags = static_cast<VkBufferUsageFlagBits>(0),
+        VkMemoryPropertyFlagBits required_memory_flags = static_cast<VkMemoryPropertyFlagBits>(0),
+        VkMemoryPropertyFlagBits preferred_memory_flags = static_cast<VkMemoryPropertyFlagBits>(0),
+        VmaAllocationCreateFlagBits allocation_flags = static_cast<VmaAllocationCreateFlagBits>(0),
+        VkSharingMode sharing_mode = VK_SHARING_MODE_EXCLUSIVE,
+        std::vector<uint32_t>* queue_indices = nullptr) {
+
+        VkBufferCreateInfo buffer_info{};
+        buffer_info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+        buffer_info.pNext = nullptr;
+        buffer_info.flags = 0;
+        buffer_info.size = buffer_size;
+        buffer_info.usage = usage_flags;
+        buffer_info.sharingMode = sharing_mode;
+        if (queue_indices) {
+            buffer_info.pQueueFamilyIndices = queue_indices->data();
+            buffer_info.queueFamilyIndexCount = queue_indices->size();
+        }
+
+        VmaAllocationCreateInfo allocation_info{};
+        allocation_info.requiredFlags = required_memory_flags;
+        allocation_info.preferredFlags = preferred_memory_flags;
+        allocation_info.flags = allocation_flags;
+
+        auto result = vmaCreateBuffer(allocator, &buffer_info, &allocation_info, &buffer, &allocation, nullptr);
+
+    }
+
+
+    VkInstance vulkan_device::instance() { return m_instance; }
+    VkDevice vulkan_device::device() { return m_device; }
+    VkPhysicalDevice vulkan_device::physical_device() { return m_physical_device; }
+    VmaAllocator vulkan_device::allocator() { return m_allocator; }
+    VkQueueFamilyIndices& vulkan_device::family() { return m_families; }
+    std::shared_ptr<VkFencePool> vulkan_device::f_pool() { return m_fence_pool; }
+    std::shared_ptr<VkSemaphorePool> vulkan_device::s_pool() { return m_semaphore_pool; }
+    std::shared_ptr<command_queue> vulkan_device::graphics_queue() { return m_graphics_queue; }
+    std::shared_ptr<command_buffer_pool<SINGLE_BUFFER>> vulkan_device::command_pool() { return m_command_pool; }
+    std::shared_ptr<command_queue> vulkan_device::transfer_queue() { return m_transfer_queue; }
+    std::vector<uint32_t> vulkan_device::buffer_queue_indices() {
+        std::vector<uint32_t> indices;
+        if (m_families.compute > -1) {
+            indices.push_back(m_families.compute);
+        }
+        if (m_families.graphics > -1) {
+            indices.push_back(m_families.graphics);
+        }
+        if (m_families.transfer > -1) {
+            indices.push_back(m_families.transfer);
+        }
+        if (m_families.present > -1) {
+            indices.push_back(m_families.present);
+        }
+        return indices;
     }
 
 }

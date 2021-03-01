@@ -17,6 +17,7 @@
 #include <span>
 #include <array>
 #include <set>
+#include <unordered_map>
 namespace umbra::vulkan {
     using namespace core;
     using namespace graphics;
@@ -65,7 +66,7 @@ namespace umbra::vulkan {
 
     struct VkNodeShader{
         VkNodeShader() = default;
-        VkNodeShader(std::vector<VkDescriptorSetLayoutBinding>& bindings, VkDevice* device) : m_device(device){
+        VkNodeShader(std::vector<VkDescriptorSetLayoutBinding>& bindings, VkDevice device) : m_device(device){
             VkDescriptorSetLayoutCreateInfo info{};
             info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
             info.pNext = nullptr;
@@ -73,15 +74,18 @@ namespace umbra::vulkan {
             info.bindingCount = bindings.size();
             info.pBindings = bindings.data();
 
-            auto result = vkCreateDescriptorSetLayout(*m_device, &info, nullptr, &m_layout);
+            auto result = vkCreateDescriptorSetLayout(m_device, &info, nullptr, &m_layout);
 
             std::vector<VkDescriptorPoolSize> pool_sizes;
-            pool_sizes.resize(bindings.size());
+            std::unordered_map<VkDescriptorType, uint32_t> types;
             for(uint32_t i = 0; i < bindings.size(); ++i){
-                pool_sizes[i].type = bindings[i].descriptorType;
-                pool_sizes[i].descriptorCount = bindings[i].descriptorCount;
+                auto type = bindings[i].descriptorType;
+                ++types[type];
             }
 
+            for (auto& pair : types) {
+                pool_sizes.push_back({ pair.first, pair.second });
+            }
             VkDescriptorPoolCreateInfo create_info{};
             create_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
             create_info.flags = 0;
@@ -90,7 +94,7 @@ namespace umbra::vulkan {
             create_info.pPoolSizes = pool_sizes.data();
             create_info.poolSizeCount = pool_sizes.size();
 
-            result = vkCreateDescriptorPool(*m_device, &create_info, nullptr, &m_pool);
+            result = vkCreateDescriptorPool(m_device, &create_info, nullptr, &m_pool);
 
             VkDescriptorSetAllocateInfo descriptor_info{};
             descriptor_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
@@ -99,7 +103,7 @@ namespace umbra::vulkan {
             descriptor_info.descriptorSetCount = 1;
             descriptor_info.descriptorPool = m_pool;
 
-            result = vkAllocateDescriptorSets(*m_device, &descriptor_info, &m_set);
+            result = vkAllocateDescriptorSets(m_device, &descriptor_info, &m_set);
         }
 
         VkNodeShader& bind_resource(uint32_t dst_binding, uint32_t count, VkDescriptorType type, VkDescriptorBufferInfo info );
@@ -109,12 +113,12 @@ namespace umbra::vulkan {
             write_set.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
             write_set.pImageInfo = &info;
             write_set.dstArrayElement = 0;
-            write_set.dstBinding = 0;
+            write_set.dstBinding = dst_binding;
             write_set.descriptorType = type;
             write_set.descriptorCount = count;
             write_set.dstSet = m_set;
 
-            vkUpdateDescriptorSets(*m_device, 1, &write_set, 0, nullptr);
+            vkUpdateDescriptorSets(m_device, 1, &write_set, 0, nullptr);
             return *this;
         }
 
@@ -123,17 +127,17 @@ namespace umbra::vulkan {
             write_set.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
             write_set.pTexelBufferView = info;
             write_set.dstArrayElement = 0;
-            write_set.dstBinding = 0;
+            write_set.dstBinding = dst_binding;
             write_set.descriptorType = type;
             write_set.descriptorCount = count;
             write_set.dstSet = m_set;
-            vkUpdateDescriptorSets(*m_device, 1, &write_set, 0, nullptr);
+            vkUpdateDescriptorSets(m_device, 1, &write_set, 0, nullptr);
             return *this;
         }
         VkDescriptorSetLayout m_layout{VK_NULL_HANDLE};
         VkDescriptorSet m_set{VK_NULL_HANDLE};
         VkDescriptorPool m_pool{VK_NULL_HANDLE};
-        VkDevice* m_device{nullptr};
+        VkDevice m_device{VK_NULL_HANDLE};
     };
 
     struct VkNodePipeline{
@@ -148,6 +152,7 @@ namespace umbra::vulkan {
         VkNodeShader& shader(){ return m_shader;}
         VkNodeShader m_shader;
         VkNodePipeline m_pipeline;
+        std::vector<VkMesh> m_meshes;
         std::shared_ptr<vulkan_device> m_device;
     };
 
@@ -265,7 +270,6 @@ namespace umbra::vulkan {
         const std::set<std::string>& node_set(){return m_node_set;}
         VkRenderPass get_pass(uint32_t id) {return m_vulkan_render_passes[id];}
 
-
         VkCommandBuffer generate_render_graph_commands();
 
         void attach_swapchain(std::shared_ptr<vulkan_swapchain<swapchain_type::NATIVE, buffer_type::SINGLE_BUFFER>> swapchain) {
@@ -274,7 +278,7 @@ namespace umbra::vulkan {
     // To support multi-threading
     // Create meta objects that once filled allow creation of actual vulkan objects
     private:
-        std::shared_ptr<command_buffer_pool> m_pool;
+        std::shared_ptr<command_buffer_pool<SINGLE_BUFFER>> m_pool;
         std::shared_ptr<vulkan_device> m_device;
         std::vector<vulkan_render_pass> m_render_passes;
         std::vector<vulkan_framebuffer_attachment> m_attachments;

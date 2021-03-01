@@ -14,16 +14,19 @@ namespace umbra::geometry {
     struct vertex {
         glm::vec3 pos;
         glm::vec3 norm;
+        glm::vec3 color;
+        glm::vec2 texcoord;
+        /*
         glm::vec3 tangent;
         glm::vec3 bitangent;
-        glm::vec2 texcoord;
+        */
     };
 
     struct mesh {
-        static std::vector<mesh> load_mesh_gltf(const char *filepath);
+        static std::vector<mesh> load_mesh_obj(const char *filepath);
 
         std::vector<vertex> m_vertices;
-        std::vector<face> m_faces;
+        std::vector<uint32_t> m_indices;
     };
 }
 

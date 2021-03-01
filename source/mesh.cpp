@@ -3,7 +3,7 @@
 #include <tinyobjloader/tiny_obj_loader.h>
 #include <umbra-visualization/core/umbra_types.h>
 namespace umbra::geometry{
-    std::vector<mesh> mesh::load_mesh_gltf(const char * filepath) {
+    std::vector<mesh> mesh::load_mesh_obj(const char * filepath) {
         tinyobj::ObjReaderConfig reader_config;
         reader_config.mtl_search_path = "./"; // Path to material files
         reader_config.triangulate = true;
@@ -36,29 +36,38 @@ namespace umbra::geometry{
             mesh umbra_mesh;
             auto& umbra_verts = umbra_mesh.m_vertices;
             umbra_verts.reserve(mesh_vert_size);
-            auto& umbra_faces = umbra_mesh.m_faces;
-            umbra_faces.reserve(indices.size() / 3);
+            auto& umbra_indices = umbra_mesh.m_indices;
+            umbra_indices.reserve(indices.size());
 
             size_t index_offset = 0;
             for (size_t f = 0; f < mesh_vert_size; f++) {
                 int fv = shapes[s].mesh.num_face_vertices[f];
                 face umbra_face;
-                umbra_face.v1 = index_offset;
-                umbra_face.v2 = index_offset + 1;
-                umbra_face.v3 = index_offset + 2;
+                umbra_indices.push_back(index_offset);
+                umbra_indices.push_back(index_offset + 1);
+                umbra_indices.push_back(index_offset + 2);
                 // Loop over vertices in the face.
                 for (size_t v = 0; v < fv; v++) {
                     // access to vertex
                     vertex umbra_vertex;
                     tinyobj::index_t idx = indices[index_offset + v];
-                    umbra_vertex.pos[0] = attrib.vertices[3*idx.vertex_index+0];
-                    umbra_vertex.pos[1] = attrib.vertices[3*idx.vertex_index+1];
-                    umbra_vertex.pos[2] = attrib.vertices[3*idx.vertex_index+2];
-                    umbra_vertex.norm[0] = attrib.normals[3*idx.normal_index+0];
-                    umbra_vertex.norm[1] = attrib.normals[3*idx.normal_index+1];
-                    umbra_vertex.norm[2] = attrib.normals[3*idx.normal_index+2];
-                    umbra_vertex.texcoord[0] = attrib.texcoords[2*idx.texcoord_index+0];
-                    umbra_vertex.texcoord[1] = attrib.texcoords[2*idx.texcoord_index+1];
+                    if (idx.vertex_index > -1) {
+                        umbra_vertex.pos[0] = attrib.vertices[3 * idx.vertex_index + 0];
+                        umbra_vertex.pos[1] = attrib.vertices[3 * idx.vertex_index + 1];
+                        umbra_vertex.pos[2] = attrib.vertices[3 * idx.vertex_index + 2];
+                    }
+                    if (idx.normal_index > -1) {
+                        umbra_vertex.norm[0] = attrib.normals[3 * idx.normal_index + 0];
+                        umbra_vertex.norm[1] = attrib.normals[3 * idx.normal_index + 1];
+                        umbra_vertex.norm[2] = attrib.normals[3 * idx.normal_index + 2];
+                    }
+                    if (idx.texcoord_index > -1) {
+                        umbra_vertex.texcoord[0] = attrib.texcoords[2 * idx.texcoord_index + 0];
+                        umbra_vertex.texcoord[1] = attrib.texcoords[2 * idx.texcoord_index + 1];
+                    }
+                    umbra_vertex.color[0] = 0.0f;
+                    umbra_vertex.color[1] = 0.0f;
+                    umbra_vertex.color[2] = 0.2f;
                     // Optional: vertex colors
                     // tinyobj::real_t red = attrib.colors[3*idx.vertex_index+0];
                     // tinyobj::real_t green = attrib.colors[3*idx.vertex_index+1];
@@ -67,7 +76,6 @@ namespace umbra::geometry{
                     umbra_verts.push_back(umbra_vertex);
                 }
                 index_offset += fv;
-                umbra_faces.push_back(umbra_face);
 
                 // per-face material
                 shapes[s].mesh.material_ids[f];
