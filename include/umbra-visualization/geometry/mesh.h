@@ -11,16 +11,30 @@ namespace umbra::geometry {
         uint32_t v1, v2, v3;
     };
 
-    struct vertex {
-        glm::vec3 pos;
-        glm::vec3 norm;
-        glm::vec3 color;
-        glm::vec2 texcoord;
-        /*
-        glm::vec3 tangent;
-        glm::vec3 bitangent;
-        */
-    };
+    namespace vertex_traits {
+        struct pos_trait {
+            glm::vec3 pos;
+        };
+
+        struct norm_trait {
+            glm::vec3 norm;
+        };
+
+        struct color_trait {
+            glm::vec3 color;
+        };
+
+        struct tex_trait {
+            glm::vec2 texcoord;
+        };
+    }
+
+    template <class ... TVertexTraits>
+    struct vertex_impl : TVertexTraits...{};
+
+    using vertex = vertex_impl <vertex_traits::pos_trait, vertex_traits::norm_trait, vertex_traits::color_trait, vertex_traits::tex_trait> ;
+    using line_vertex = vertex_impl <vertex_traits::pos_trait, vertex_traits::color_trait>;
+    using ctrl_pt = vertex_impl <vertex_traits::pos_trait>;
 
     struct mesh {
         static std::vector<mesh> load_mesh_obj(const char *filepath);

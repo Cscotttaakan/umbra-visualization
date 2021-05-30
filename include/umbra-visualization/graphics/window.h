@@ -76,6 +76,14 @@ namespace umbra::graphics {
 				}
 			});
 
+			glfwSetScrollCallback(cwindow, [](GLFWwindow* window, double xoffset, double yoffset) {
+
+				glfw_window* w = reinterpret_cast<glfw_window*>(glfwGetWindowUserPointer(window));
+					auto camera = w->m_view_camera;
+					if (camera)
+						camera->OrthoZoom(float(yoffset));
+				});
+
 			process_inputs = [cwindow, ccamera]() {
 				if (ccamera) {
 					if (glfwGetKey(cwindow, GLFW_KEY_W) == GLFW_PRESS) {

@@ -145,13 +145,13 @@ namespace umbra::vulkan {
                 auto device = m_device->device();
                 VkFrame frame{};
                 frame.fence = fences[curr_idx];
-                frame.acquire_sem = acquire_semaphores[curr_idx];
-                frame.render_sem = render_semaphores[curr_idx];
+                frame.wait_sem = acquire_semaphores[curr_idx];
+                frame.signal_sem = render_semaphores[curr_idx];
                 frame.device = device;
                 curr_idx = (curr_idx + 1) % TBufferType;
 
                 if (m_raw_window_handle) {
-                    vkAcquireNextImageKHR(device, m_swapchain, UINT64_MAX, frame.acquire_sem, VK_NULL_HANDLE, &image_idx);
+                    vkAcquireNextImageKHR(device, m_swapchain, UINT64_MAX, frame.wait_sem, VK_NULL_HANDLE, &image_idx);
                 }
 
                 return frame;
@@ -162,7 +162,7 @@ namespace umbra::vulkan {
                 VkPresentInfoKHR info{};
                 info.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
                 info.pSwapchains = &m_swapchain;
-                info.pWaitSemaphores = &frame.render_sem;
+                info.pWaitSemaphores = &frame.wait_sem;
                 info.swapchainCount = 1;
                 info.waitSemaphoreCount = 1;
                 info.pImageIndices = &image_idx;

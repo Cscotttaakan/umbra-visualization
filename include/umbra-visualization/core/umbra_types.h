@@ -95,7 +95,7 @@ namespace umbra::core{
     enum buffer_type{
         SINGLE_BUFFER = 1,
         DOUBLE_BUFFER = 2,
-        TRIPLE_BUFFER = 3
+        TRIPLE_BUFFER = 100
     };
 
     enum swapchain_type{
@@ -110,7 +110,7 @@ namespace umbra::core{
         TRIPLE_VIEW = 3
     };
 
-
+    using umbra_id = uint32_t;
 
 }
 

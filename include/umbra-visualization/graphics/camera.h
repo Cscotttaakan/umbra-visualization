@@ -49,6 +49,8 @@ namespace umbra::graphics {
 
 		//Change the heading and pitch of the camera based on the 2d movement of the mouse
 		void Move2D(int x, int y);
+		//Change the heading and pitch of the camera based on the 2d movement of the mouse
+		void OrthoZoom(float z);
 
 		//Setting Functions
 		//Changes the camera mode, only three valid modes, Ortho, Free, and Spherical
@@ -70,7 +72,7 @@ namespace umbra::graphics {
 		//Getting Functions
 		CameraType GetMode();
 		void GetViewport(int& loc_x, int& loc_y, int& width, int& height);
-		void GetMatricies(glm::mat4& P, glm::mat4& V, glm::mat4& M);
+		void GetMatricies(glm::mat4& P, glm::mat4& V);
 
 		CameraType camera_mode;
 
@@ -89,6 +91,9 @@ namespace umbra::graphics {
 		float camera_heading{ 0.0f };
 		float camera_pitch{ 0.0f };
 
+		float zoom{ 1.0f };
+		float zoom_weight{ 0.001f };
+		float ratio_size_per_depth{ 0.0f };
 		float max_pitch_rate;
 		float max_heading_rate;
 		bool move_camera;

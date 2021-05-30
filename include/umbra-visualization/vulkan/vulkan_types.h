@@ -27,22 +27,36 @@ namespace umbra::vulkan{
     using namespace umbra::geometry;
     using namespace umbra::utility;
 
+    struct shadow_mapping_uniform {
+        alignas(16) glm::mat4 view_projection;
+    };
+
     struct scene_uniform{
-        alignas(16) glm::mat4 model;
         alignas(16) glm::mat4 view;
         alignas(16) glm::mat4 projection;
     };
-
+    struct trf_uniform {
+        alignas(16) glm::mat4 trf;
+    };
     struct lighting_uniform{
-        glm::vec4 eye_pos;
-        glm::vec4 light_pos;
-        glm::vec4 light_color;
+        alignas(16) glm::vec3 eye_pos;
+        alignas(16) glm::vec3 light_pos;
+        alignas(16) glm::vec3 light_color;
+    };
+
+    struct tess_level_uniform {
+        alignas(4) int level;
+    };
+
+    struct model_pc {
+        uint32_t trf_index;
+        uint32_t texture_index;
     };
 
     struct VkFrame{
         VkFence fence{VK_NULL_HANDLE};
-        VkSemaphore acquire_sem{VK_NULL_HANDLE};
-        VkSemaphore render_sem{VK_NULL_HANDLE};
+        VkSemaphore wait_sem{VK_NULL_HANDLE};
+        VkSemaphore signal_sem{VK_NULL_HANDLE};
         VkDevice device{ nullptr };
         void wait(){
             if(device) {
@@ -57,9 +71,18 @@ namespace umbra::vulkan{
         VkImage image;
         VmaAllocation allocation;
         VkImageView view;
+        VkSampler sampler{ VK_NULL_HANDLE };
         uint32_t width, height;
         uint32_t layers;
         uint32_t levels;
+        VkImageLayout layout;
+        VkDescriptorImageInfo descriptor_info() {
+            VkDescriptorImageInfo info{};
+            info.sampler = sampler;
+            info.imageView = view;
+            info.imageLayout = layout;
+            return info;
+        }
     };
 
 

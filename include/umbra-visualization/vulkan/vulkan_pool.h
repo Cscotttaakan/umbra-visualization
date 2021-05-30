@@ -25,7 +25,7 @@ namespace umbra::vulkan {
             cmd_pool_info.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
             cmd_pool_info.pNext = NULL;
             cmd_pool_info.queueFamilyIndex = queue_family_index;
-            cmd_pool_info.flags = 0;
+            cmd_pool_info.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
             auto result = vkCreateCommandPool(*m_device, &cmd_pool_info, nullptr, &m_pool);
             for (uint32_t i = 0; i < TBufferCount; ++i) {
                 m_ring_buffer.push_back(allocate_cmd_buffer(VK_COMMAND_BUFFER_LEVEL_PRIMARY));

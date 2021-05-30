@@ -65,8 +65,8 @@ namespace umbra::geometry{
                         umbra_vertex.texcoord[0] = attrib.texcoords[2 * idx.texcoord_index + 0];
                         umbra_vertex.texcoord[1] = attrib.texcoords[2 * idx.texcoord_index + 1];
                     }
-                    umbra_vertex.color[0] = 0.0f;
-                    umbra_vertex.color[1] = 0.0f;
+                    umbra_vertex.color[0] = 0.2f;
+                    umbra_vertex.color[1] = 0.2f;
                     umbra_vertex.color[2] = 0.2f;
                     // Optional: vertex colors
                     // tinyobj::real_t red = attrib.colors[3*idx.vertex_index+0];

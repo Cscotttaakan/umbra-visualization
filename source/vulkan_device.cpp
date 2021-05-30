@@ -96,7 +96,7 @@ namespace umbra::vulkan {
             m_graphics_queue = std::make_shared<command_queue>(&m_device,m_families.graphics);
             m_command_pool = std::make_shared<command_buffer_pool<SINGLE_BUFFER>>(&m_device, m_families.graphics);
             m_transfer_queue = std::make_shared<command_queue>(&m_device, m_families.transfer);
-            m_transfer_command_pool = std::make_shared<command_buffer_pool<SINGLE_BUFFER>>(&m_device, m_families.transfer);
+            m_transfer_command_pool = std::make_shared<command_buffer_pool<TRIPLE_BUFFER>>(&m_device, m_families.transfer);
 
             result = create_allocator(&m_instance, &m_device, &m_physical_device, &m_allocator);
             m_fence_pool = std::make_shared<VkFencePool>(&m_device);
@@ -305,7 +305,7 @@ namespace umbra::vulkan {
 
         VkPhysicalDeviceFeatures device_features;
         vkGetPhysicalDeviceFeatures(*physical_device, &device_features);
-
+        device_features.samplerAnisotropy = VK_TRUE;
         VkPhysicalDeviceProperties device_properties;
         vkGetPhysicalDeviceProperties(*physical_device, &device_properties);
 
@@ -392,7 +392,8 @@ namespace umbra::vulkan {
                         0,
                         nullptr,
                         (uint32_t)enabled_extensions.size(),
-                        enabled_extensions.data()
+                        enabled_extensions.data(),
+                        &device_features
                 };
 
                 auto result = vkCreateDevice(*physical_device, &create_info, nullptr, logical_device);
@@ -436,7 +437,7 @@ namespace umbra::vulkan {
         return UMBRA_RESULT::UMBRA_SUCCESS;
     }
 
-    void vulkan_device::insert_image_memory_barrier(VkCommandBuffer cmdbuffer, VkImage image, VkAccessFlags srcAccessMask, VkAccessFlags dstAccessMask, VkImageLayout oldImageLayout, VkImageLayout newImageLayout, VkPipelineStageFlags srcStageMask, VkPipelineStageFlags dstStageMask, VkImageSubresourceRange subresourceRange) {
+    void vulkan_device::insert_image_memory_barrier(VkCommandBuffer cmdbuffer, VkImage image, VkAccessFlags srcAccessMask, VkAccessFlags dstAccessMask, VkImageLayout oldImageLayout, VkImageLayout newImageLayout, VkPipelineStageFlags srcStageMask, VkPipelineStageFlags dstStageMask, VkImageSubresourceRange subresourceRange, uint32_t src_queue_family, uint32_t dst_queue_family) {
 
         VkImageMemoryBarrier imageMemoryBarrier{};
         imageMemoryBarrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
@@ -446,6 +447,9 @@ namespace umbra::vulkan {
         imageMemoryBarrier.newLayout = newImageLayout;
         imageMemoryBarrier.image = image;
         imageMemoryBarrier.subresourceRange = subresourceRange;
+        imageMemoryBarrier.srcQueueFamilyIndex = src_queue_family;
+        imageMemoryBarrier.dstQueueFamilyIndex = dst_queue_family;
+
 
         vkCmdPipelineBarrier(
                 cmdbuffer,
@@ -487,6 +491,34 @@ namespace umbra::vulkan {
         auto result = vmaCreateBuffer(allocator, &buffer_info, &allocation_info, &buffer, &allocation, nullptr);
 
     }
+
+    void vulkan_device::create_image(uint32_t width, uint32_t height, VkFormat format, VkImageTiling tiling, VkImageUsageFlags usage, VkMemoryPropertyFlags properties, VkImage& image, VmaAllocation& allocation, VmaAllocator allocator, VkSharingMode sharing_mode,
+        std::vector<uint32_t>* queue_indices) {
+        VkImageCreateInfo imageInfo{};
+        imageInfo.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+        imageInfo.imageType = VK_IMAGE_TYPE_2D;
+        imageInfo.extent.width = width;
+        imageInfo.extent.height = height;
+        imageInfo.extent.depth = 1;
+        imageInfo.mipLevels = 1;
+        imageInfo.arrayLayers = 1;
+        imageInfo.format = format;
+        imageInfo.tiling = tiling;
+        imageInfo.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+        imageInfo.usage = usage;
+        imageInfo.samples = VK_SAMPLE_COUNT_1_BIT;
+        imageInfo.sharingMode = sharing_mode;
+        if (queue_indices) {
+            imageInfo.pQueueFamilyIndices = queue_indices->data();
+            imageInfo.queueFamilyIndexCount = queue_indices->size();
+        }
+
+        VmaAllocationCreateInfo alloc_info{};
+        alloc_info.usage = VMA_MEMORY_USAGE_GPU_ONLY;
+
+        vmaCreateImage(allocator, &imageInfo, &alloc_info, &image, &allocation, nullptr);
+    }
+
 
 
     VkInstance vulkan_device::instance() { return m_instance; }

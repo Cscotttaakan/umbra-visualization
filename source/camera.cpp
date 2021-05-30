@@ -13,6 +13,7 @@ namespace umbra::graphics {
 		max_pitch_rate = 0.005;
 		max_heading_rate = 0.005;
 		move_camera = true;
+		ratio_size_per_depth = atan(glm::radians(field_of_view / 2.0f) * 2.0f);
 	}
 	Camera::~Camera() {
 	}
@@ -28,7 +29,10 @@ namespace umbra::graphics {
 			//our projection matrix will be an orthogonal one in this case
 			//if the values are not floating point, this command does not work properly
 			//need to multiply by aspect!!! (otherise will not scale properly)
-			projection = glm::ortho(-1.5f * float(aspect), 1.5f * float(aspect), -1.5f, 1.5f, -10.0f, 10.f);
+			auto za = zoom;
+			float size_x = (camera_position[2] + za) * static_cast<float>(aspect) * ratio_size_per_depth;
+			float size_y = (camera_position[2] + za) * ratio_size_per_depth;
+			projection = glm::ortho(-size_x, size_x, -size_y, size_y, static_cast<float>(near_clip), static_cast<float>(far_clip));
 		}
 		else if (camera_mode == FREE) {
 			projection = glm::perspective(field_of_view, aspect, near_clip, far_clip);
@@ -51,8 +55,9 @@ namespace umbra::graphics {
 			camera_heading *= .5;
 			camera_pitch *= .5;
 			camera_position_delta = camera_position_delta * .8f;
+			//compute the MVP
 		}
-		//compute the MVP
+
 		view = glm::lookAt(camera_position, camera_look_at, camera_up);
 		model = glm::mat4(1.0f);
 		//MVP = projection * view * model;
@@ -61,7 +66,7 @@ namespace umbra::graphics {
 	//Setting Functions
 	void Camera::SetMode(CameraType cam_mode) {
 		camera_mode = cam_mode;
-		camera_up = glm::vec3(0, 1, 0);
+		//camera_up = glm::vec3(0, 1, 0);
 	}
 
 	void Camera::SetPosition(glm::vec3 pos) {
@@ -159,9 +164,13 @@ namespace umbra::graphics {
 		//if the camera is moving, meaning that the mouse was clicked and dragged, change the pitch and heading
 		if (move_camera) {
 			ChangeHeading(.08f * mouse_delta.x);
-			ChangePitch(.08f * -mouse_delta.y);
+			ChangePitch(.08f * mouse_delta.y);
 		}
 		mouse_position = glm::vec3(x, y, 0);
+	}
+
+	void Camera::OrthoZoom(float z) {
+		zoom += z;
 	}
 
 	void Camera::SetPos(int button, int state, int x, int y) {
@@ -193,9 +202,9 @@ namespace umbra::graphics {
 		height = window_height;
 	}
 
-	void Camera::GetMatricies(glm::mat4& P, glm::mat4& V, glm::mat4& M) {
+	void Camera::GetMatricies(glm::mat4& P, glm::mat4& V) {
 		P = projection;
 		V = view;
-		M = model;
+		//M = model;
 	}
 }

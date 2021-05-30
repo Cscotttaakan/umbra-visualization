@@ -16,7 +16,7 @@ namespace umbra::vulkan{
         command_queue(VkDevice* device, int queue_index) noexcept;
         ~command_queue() = default;
         void enqueue(VkCommandBuffer command);
-        void execute_batch(VkFrame frame);
+        void execute_batch(VkFrame& frame, VkPipelineStageFlagBits pipe_stage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT);
         void execute_batch();
         void execute_cmd_blocking(VkCommandBuffer cmd, std::shared_ptr<VkFencePool> f_pool);
         VkQueue queue() { return m_queue; }

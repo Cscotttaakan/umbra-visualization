@@ -9,6 +9,7 @@
 #include <string>
 #include <iostream>
 #include <fstream>
+#include <filesystem>
 
 #include<functional>
 #include<tuple>
@@ -22,7 +23,7 @@ namespace umbra::utility{
             LOG(ERROR) << "Failed to load file!\n";
         }
 
-        size_t fileSize = (size_t) file.tellg();
+        size_t fileSize = (size_t)std::filesystem::file_size(filename);
         std::vector<char> buffer(fileSize);
 
         file.seekg(0);

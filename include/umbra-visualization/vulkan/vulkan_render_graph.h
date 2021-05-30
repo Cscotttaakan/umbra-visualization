@@ -41,27 +41,48 @@ namespace umbra::vulkan {
     };
 
     enum class shader_stages{
-        VERTEX,
-        GEOMETRY,
-        TESSELLATION_CONTROL,
-        TESSELLATION_EVALUATION,
-        FRAGMENT,
-        COMPUTE
+        VERTEX = VK_SHADER_STAGE_VERTEX_BIT,
+        GEOMETRY = VK_SHADER_STAGE_GEOMETRY_BIT,
+        TESSELLATION_CONTROL = VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT,
+        TESSELLATION_EVALUATION = VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT,
+        FRAGMENT = VK_SHADER_STAGE_FRAGMENT_BIT,
+        COMPUTE = VK_SHADER_STAGE_COMPUTE_BIT
     };
     struct VkShaderInfo{
         VkShaderInfo& add_binding(VkDescriptorSetLayoutBinding binding){
             m_layout_bindings.push_back(binding);
             return *this;
         };
-        VkShaderInfo& add_shader_stage(shader_stages stage, std::string shader_path){
+        VkShaderInfo& add_shader_stage(VkShaderStageFlagBits stage, std::string shader_path){
             m_shader_stages.insert(std::make_pair(stage,shader_path));
             return *this;
         }
         std::vector<VkDescriptorSetLayoutBinding>& get_bindings(){ return m_layout_bindings;}
-        std::unordered_map<shader_stages, std::string>& get_shader_path_map(){ return m_shader_stages;}
+        std::unordered_map<VkShaderStageFlagBits, std::string>& get_shader_path_map(){ return m_shader_stages;}
+
+        VkShaderInfo& add_vertex_input(std::vector<VkVertexInputAttributeDescription> attributes) {
+            m_vertex_attributes = attributes;
+            return *this;
+        }
+
+        VkShaderInfo& set_topology(VkPrimitiveTopology topology) {
+            m_topology = topology;
+            return *this;
+        }
+
+        VkPrimitiveTopology get_topology() {
+            return m_topology;
+        }
+
+        std::vector<VkVertexInputAttributeDescription> get_vertex_input() {
+            return m_vertex_attributes;
+        }
+        
     private:
+        std::vector<VkVertexInputAttributeDescription> m_vertex_attributes;
         std::vector<VkDescriptorSetLayoutBinding> m_layout_bindings;
-        std::unordered_map<shader_stages, std::string> m_shader_stages;
+        std::unordered_map<VkShaderStageFlagBits, std::string> m_shader_stages;
+        VkPrimitiveTopology m_topology{ VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST };
     };
 
     struct VkNodeShader{
@@ -192,13 +213,15 @@ namespace umbra::vulkan {
                 VkMemoryPropertyFlags properties,
                 VkImageAspectFlags aspect_flags,
                 std::shared_ptr<vulkan_device> vk_device,
-                std::shared_ptr<vulkan_render_graph> graph);
+                std::shared_ptr<vulkan_render_graph> graph,
+                bool sampleable = false);
         const int32_t id() const{ return m_id;}
         const buffer_type btype() const{ return m_buffer_type;}
         const attachment_type atype() const{ return m_attachment_type;}
         const VkFormat format() const{return m_format;}
         const uint32_t width() const{return m_width;}
         const uint32_t height() const{return m_height;}
+        const bool sample() const { return m_sample; }
         static void save_screenshot(const char* filepath,
                 vulkan_framebuffer_attachment attachment,
                 vulkan_render_pass pass,
@@ -210,6 +233,7 @@ namespace umbra::vulkan {
         uint32_t m_width{0};
         uint32_t m_height{0};
         VkFormat m_format;
+        bool m_sample{ false };
         //maybe just use m_id and type, can just use that to index
         buffer_type m_buffer_type;
         attachment_type m_attachment_type;
@@ -219,10 +243,10 @@ namespace umbra::vulkan {
 
     class vulkan_render_pass{
     public:
-        vulkan_render_pass(int32_t id, std::vector<uint32_t> attachments, buffer_type type, std::array<float,4> clear_color, std::shared_ptr<vulkan_render_graph> graph) : m_id(id), m_attachments(attachments), m_type(type), m_clear_color(clear_color), m_graph(graph){}
-        static vulkan_render_pass& create(std::vector<vulkan_framebuffer_attachment> attachments, buffer_type type, std::array<float,4> clear_color, std::shared_ptr<vulkan_device> vk_device, std::shared_ptr<vulkan_render_graph> graph);
-        VkNode& attach_node(std::string name, VkShaderInfo& info);
-        const std::vector<VkNode>& get_nodes(){
+        vulkan_render_pass(std::string pass_name, int32_t id, std::vector<uint32_t> attachments, buffer_type type, std::array<float,4> clear_color, std::shared_ptr<vulkan_render_graph> graph) : m_name(pass_name), m_id(id), m_attachments(attachments), m_type(type), m_clear_color(clear_color), m_graph(graph){}
+        static vulkan_render_pass& create(std::string pass_name, std::vector<vulkan_framebuffer_attachment> attachments, buffer_type type, std::array<float,4> clear_color, std::shared_ptr<vulkan_device> vk_device, std::shared_ptr<vulkan_render_graph> graph);
+        std::shared_ptr<VkNode> attach_node(std::string name, VkShaderInfo& info);
+        const std::vector<std::shared_ptr<VkNode>>& get_nodes(){
             return m_nodes;
         }
 
@@ -235,11 +259,12 @@ namespace umbra::vulkan {
         const std::vector<uint32_t> attachments()const {return m_attachments;}
         const buffer_type btype() const {return m_type;}
         const std::array<float,4> color() const {return m_clear_color;};
+        VkTexture get_attachment_texture(uint32_t id);
     private:
         std::string m_name{"Default_Renderpass"};
         int32_t m_id{-1}, m_in{-1}, m_out{-1};
         std::vector<uint32_t> m_attachments;
-        std::vector<VkNode> m_nodes;
+        std::vector<std::shared_ptr<VkNode>> m_nodes;
         buffer_type m_type;
         std::array<float,4> m_clear_color;
         std::function<void(VkCommandBuffer&)> m_post_op;
@@ -254,16 +279,20 @@ namespace umbra::vulkan {
         vulkan_render_graph(std::shared_ptr<vulkan_device> device) : m_device(device){}
         void reset();
         void clear();
-        void insert_image_views(std::vector<VkImageView> views);
-        void insert_images(std::vector<VkImage> images);
-        void insert_allocations(std::vector<VmaAllocation> allocations);
-        void insert_framebuffers(std::vector<VkFramebuffer> framebuffers);
+        /*
+        uint32_t insert_image_views(std::vector<VkImageView> views);
+        uint32_t insert_images(std::vector<VkImage> images);
+        uint32_t insert_allocations(std::vector<VmaAllocation> allocations);
+        */
+        uint32_t insert_textures(std::vector<VkTexture> textures);
+        uint32_t insert_framebuffers(std::vector<VkFramebuffer> framebuffers);
         VkNode insert_node(std::string& name, VkRenderPass pass, VkShaderInfo& info);
         uint32_t insert_renderpass(VkRenderPass& vulkan_pass);
         vulkan_render_pass& insert_vulkan_renderpass(vulkan_render_pass& pass);
         void insert_attachment(vulkan_framebuffer_attachment& attachments);
-        const std::span<VkImageView> get_image_views(uint32_t begin, uint32_t size);
-        const std::span<VkImage> get_images(uint32_t begin, uint32_t size);
+        //const std::span<VkImageView> get_image_views(uint32_t begin, uint32_t size);
+        //const std::span<VkImage> get_images(uint32_t begin, uint32_t size);
+        const std::span<VkTexture> get_textures(uint32_t begin, uint32_t size);
         const std::span<VmaAllocation> get_allocations(uint32_t begin, uint32_t size);
         const std::span<vulkan_render_pass> get_renderpasses(uint32_t begin, uint32_t size);
         const std::span<vulkan_framebuffer_attachment> get_attachment(uint32_t begin, uint32_t size);
@@ -284,9 +313,7 @@ namespace umbra::vulkan {
         std::vector<vulkan_framebuffer_attachment> m_attachments;
         std::vector<VkFramebuffer> m_render_graph_frame_buffers;
         std::vector<VkRenderPass> m_vulkan_render_passes;
-        std::vector<VkImageView> m_render_graph_image_views;
-        std::vector<VkImage> m_render_graph_images;
-        std::vector<VmaAllocation> m_render_graph_allocations;
+        std::vector<VkTexture> m_render_graph_textures;
         std::set<std::string> m_node_set;
         std::vector<VkNode> m_nodes;
         std::shared_ptr<vulkan_swapchain<swapchain_type::NATIVE, buffer_type::SINGLE_BUFFER>> m_swapchain;

@@ -5,6 +5,9 @@
 #include "umbra-visualization/vulkan/vulkan_render_graph.h"
 #define VMA_IMPLEMENTATION
 #include "VulkanMemoryAllocator/src/vk_mem_alloc.h"
+
+#define STB_IMAGE_IMPLEMENTATION
+#include <stb/stb_image.h>
 #include <span>
 
 namespace umbra::vulkan{
@@ -24,6 +27,7 @@ namespace umbra::vulkan{
     }
 
 }
+
 namespace umbra::vulkan {
     vulkan_framebuffer_attachment vulkan_framebuffer_attachment::create(attachment_type a_type, buffer_type b_type,
                                                        uint32_t width,
@@ -36,7 +40,8 @@ namespace umbra::vulkan {
                                                        VkMemoryPropertyFlags properties,
                                                        VkImageAspectFlags aspect_flags,
                                                        std::shared_ptr<vulkan_device> vk_device,
-                                                       std::shared_ptr<vulkan_render_graph> graph) {
+                                                       std::shared_ptr<vulkan_render_graph> graph,
+                                                       bool sampleable) {
 
         auto device = vk_device->device();
         auto allocator = vk_device->allocator();
@@ -48,6 +53,7 @@ namespace umbra::vulkan {
         attachment.m_attachment_type = a_type;
         attachment.m_width = width;
         attachment.m_height = height;
+        attachment.m_sample = sampleable;
         VkExtent3D extent{width, height, 1};
         if (!graph)
             LOG(ERROR) << "Invalid vulkan graph object passed vulkan attachment.\n";
@@ -60,6 +66,8 @@ namespace umbra::vulkan {
         allocations.resize(b_type);
         std::vector<VkImageView> image_views;
         image_views.resize(b_type);
+        std::vector<VkTexture> textures;
+        textures.resize(b_type);
         {
             for (uint32_t idx{0}; idx < b_type; ++idx) {
 
@@ -104,11 +112,38 @@ namespace umbra::vulkan {
                                 1
                         };
                 VK_CHECK_SUCCESS(vkCreateImageView(device, &image_view_info, nullptr, &image_views[idx]));
+
+                if(sampleable){
+                    auto physical_device = vk_device->physical_device();
+                    VkPhysicalDeviceProperties properties{};
+                    vkGetPhysicalDeviceProperties(physical_device, &properties);
+
+                    VkSamplerCreateInfo samplerInfo{};
+                    samplerInfo.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
+                    samplerInfo.magFilter = VK_FILTER_LINEAR;
+                    samplerInfo.minFilter = VK_FILTER_LINEAR;
+                    samplerInfo.addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+                    samplerInfo.addressModeV = VK_SAMPLER_ADDRESS_MODE_REPEAT;
+                    samplerInfo.addressModeW = VK_SAMPLER_ADDRESS_MODE_REPEAT;
+                    samplerInfo.anisotropyEnable = VK_FALSE;
+                    samplerInfo.maxAnisotropy = properties.limits.maxSamplerAnisotropy;
+                    samplerInfo.borderColor = VK_BORDER_COLOR_INT_OPAQUE_BLACK;
+                    samplerInfo.unnormalizedCoordinates = VK_FALSE;
+                    samplerInfo.compareEnable = VK_FALSE;
+                    samplerInfo.compareOp = VK_COMPARE_OP_ALWAYS;
+                    samplerInfo.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
+                    
+
+                    vkCreateSampler(device, &samplerInfo, nullptr, &textures[idx].sampler);
+                    textures[idx].layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+                }
+
+                textures[idx].image = images[idx];
+                textures[idx].view = image_views[idx];
+                textures[idx].allocation = allocations[idx];
             }
         }
-        graph->insert_image_views(image_views);
-        graph->insert_images(images);
-        graph->insert_allocations(allocations);
+        graph->insert_textures(textures);
         graph->insert_attachment(attachment);
         return attachment;
     }
@@ -164,7 +199,7 @@ namespace umbra::vulkan {
 
         auto command = cpool->allocate_cmd_buffer(VK_COMMAND_BUFFER_LEVEL_PRIMARY);
         //Span of images could be triple buffered, need to figure out
-        auto src_image = graph->get_images(attachment.id(), attachment.btype());
+        auto src_image = graph->get_textures(attachment.id(), attachment.btype()).data()->image;
 
         auto cmd = cpool->allocate_cmd_buffer(VK_COMMAND_BUFFER_LEVEL_PRIMARY);
         VkCommandBufferBeginInfo buffer_begin_info{};
@@ -180,7 +215,7 @@ namespace umbra::vulkan {
         range.layerCount = 1;
         range.levelCount = 1;
         vulkan_device::insert_image_memory_barrier(cmd,
-                *src_image.data(),
+                src_image,
                 0,
                 VK_ACCESS_TRANSFER_READ_BIT,
                 VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
@@ -218,7 +253,7 @@ namespace umbra::vulkan {
             region.srcSubresource.aspectMask = VkImageAspectFlagBits::VK_IMAGE_ASPECT_COLOR_BIT;
             region.srcSubresource.mipLevel = 1;
 
-            vkCmdBlitImage(cmd,*src_image.data(),
+            vkCmdBlitImage(cmd,src_image,
                     VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                     dst_image,
                     VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
@@ -244,7 +279,7 @@ namespace umbra::vulkan {
             image_copy.dstSubresource.mipLevel = 0;
             image_copy.dstSubresource.layerCount = 1;
 
-            vkCmdCopyImage(cmd,*src_image.data(),
+            vkCmdCopyImage(cmd,src_image,
                            VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                            dst_image,
                            VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
@@ -253,7 +288,7 @@ namespace umbra::vulkan {
         }
 
         vulkan_device::insert_image_memory_barrier(cmd,
-                                                   *src_image.data(),
+                                                   src_image,
                                                    0,
                                                    VK_ACCESS_TRANSFER_READ_BIT,
                                                    VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
@@ -307,10 +342,12 @@ namespace umbra::vulkan {
 
     }
 
+    VkTexture vulkan_render_pass::get_attachment_texture(uint32_t id) {
+        return m_graph->get_textures(id, 1).front();
+    }
 
     //Just one for now
-    vulkan_render_pass& vulkan_render_pass::create(std::vector<vulkan_framebuffer_attachment> attachments, buffer_type type, std::array<float,4> clear_color, std::shared_ptr<vulkan_device> vk_device, std::shared_ptr<vulkan_render_graph> graph){
-
+    vulkan_render_pass& vulkan_render_pass::create(std::string pass_name,std::vector<vulkan_framebuffer_attachment> attachments, buffer_type type, std::array<float,4> clear_color, std::shared_ptr<vulkan_device> vk_device, std::shared_ptr<vulkan_render_graph> graph){
         auto device = vk_device->device();
         auto allocator = vk_device->allocator();
 
@@ -319,59 +356,99 @@ namespace umbra::vulkan {
         std::vector<VkAttachmentDescription> attachment_descriptions;
         std::vector<VkAttachmentReference> attachment_references;
 
+        std::vector<VkAttachmentDescription> depth_attachment_descriptions;
+        std::vector<VkAttachmentReference> depth_attachment_references;
+
         for(uint32_t idx = 0; idx < attachments.size(); ++idx){
             VkAttachmentReference reference = {};
+            // Need to check, only works for 1 depth 1 color
             reference.attachment = idx;
 
             VkAttachmentDescription description = {};
             description.format = attachments[idx].format();
             description.samples = VK_SAMPLE_COUNT_1_BIT;
             description.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
-            description.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
             description.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
             description.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
             description.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+
             const auto attachment_type = attachments[idx].atype();
             switch(attachment_type){
                 case attachment_type::COLOR:
+                    description.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
                     description.finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
                     reference.layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+
+                    attachment_descriptions.push_back(description);
+                    attachment_references.push_back(reference);
                     break;
                 case attachment_type::DEPTH_STENCIL:
+                    description.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
                     description.finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
                     reference.layout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+
+                    if (attachments[idx].sample()) {
+                        description.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+                        description.finalLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+                    }
+                    depth_attachment_descriptions.push_back(description);
+                    depth_attachment_references.push_back(reference);
                     break;
                 default:
                     break;
                 //TO-DO: Add other types later
             }
-            attachment_descriptions.push_back(description);
-            attachment_references.push_back(reference);
-
         }
 
         VkSubpassDescription subpass = {};
         subpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
         subpass.colorAttachmentCount = attachment_references.size();
         subpass.pColorAttachments = attachment_references.data();
+        subpass.pDepthStencilAttachment = depth_attachment_references.data();
 
+        VkSubpassDependency dependency{};
+        dependency.srcSubpass = VK_SUBPASS_EXTERNAL;
+        dependency.dstSubpass = 0;
+        dependency.srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT;
+        dependency.srcAccessMask = 0;
+        dependency.dstStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT;
+        dependency.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+
+        std::vector<VkAttachmentDescription> renderpass_attachments;
+        
+        renderpass_attachments.insert(renderpass_attachments.end(), attachment_descriptions.begin(), attachment_descriptions.end());
+        renderpass_attachments.insert(renderpass_attachments.end(), depth_attachment_descriptions.begin(), depth_attachment_descriptions.end());
+        
         VkRenderPassCreateInfo renderpass_info = {};
         renderpass_info.sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO;
-        renderpass_info.attachmentCount = attachments.size();
-        renderpass_info.pAttachments = attachment_descriptions.data();
+        renderpass_info.attachmentCount = renderpass_attachments.size();
+        renderpass_info.pAttachments = renderpass_attachments.data();
         renderpass_info.subpassCount = 1;
         renderpass_info.pSubpasses = &subpass;
+        renderpass_info.pDependencies = &dependency;
+        renderpass_info.dependencyCount = 1;
+
         std::vector<VkFramebuffer> frame_buffers;
 
         VK_CHECK_SUCCESS(vkCreateRenderPass(device, &renderpass_info, nullptr, &vulkan_pass), "Unable to create renderpass.");
+
+        std::vector<VkImageView> framebuffer_image_views;
+        for (auto& attachment : attachments) {
+            auto textures = graph->get_textures(attachment.id(), attachment.btype());
+            std::vector<VkImageView> image_views;
+            for (auto& texture : textures) {
+                image_views.push_back(texture.view);
+            }
+            framebuffer_image_views.insert(framebuffer_image_views.end(), image_views.begin(), image_views.end());
+        }
 
         for(uint32_t idx = 0; idx < type; ++idx){
         VkFramebuffer frame_buffer;
         VkFramebufferCreateInfo framebuffer_info = {};
         framebuffer_info.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
         framebuffer_info.renderPass = vulkan_pass;
-        framebuffer_info.attachmentCount = 1;
-        framebuffer_info.pAttachments = graph->get_image_views(attachments.front().id(), attachments.front().btype()).data();
+        framebuffer_info.attachmentCount = framebuffer_image_views.size();
+        framebuffer_info.pAttachments = framebuffer_image_views.data();
         framebuffer_info.width = attachments.front().width();
         framebuffer_info.height = attachments.front().height();
         framebuffer_info.layers = 1;
@@ -386,29 +463,28 @@ namespace umbra::vulkan {
         for(const auto& attachment : attachments){
             ids.push_back(attachment.id());
         }
-        vulkan_render_pass pass{static_cast<int32_t>(idx), ids, type, clear_color, graph};
+        vulkan_render_pass pass{pass_name, static_cast<int32_t>(idx), ids, type, clear_color, graph};
+        pass.m_nodes.reserve(100);
         return graph->insert_vulkan_renderpass(pass);
     }
 
-    VkNode& vulkan_render_pass::attach_node(std::string name, VkShaderInfo& info) {
+    std::shared_ptr<VkNode> vulkan_render_pass::attach_node(std::string name, VkShaderInfo& info) {
         auto pass = m_graph->get_pass(m_id);
-        auto node = m_graph->insert_node(name, pass, info);
-        m_nodes.emplace_back(node);
-        return m_nodes.back();
+        auto node = std::make_shared<VkNode>(m_graph->insert_node(name, pass, info));
+        m_nodes.push_back(node);
+        return node;
     }
 
     void vulkan_render_graph::reset(){
         auto allocator = m_device->allocator();
         auto device = m_device->device();
-        for(auto idx = 0; idx < m_render_graph_images.size(); ++idx){
-            auto& image = m_render_graph_images[idx];
-            auto& image_view = m_render_graph_image_views[idx];
-            auto& allocation = m_render_graph_allocations[idx];
-            if(image != VK_NULL_HANDLE) {
-                vmaDestroyImage(allocator, image, allocation);
-                vkDestroyImageView(device, image_view, nullptr);
-                image = VK_NULL_HANDLE;
-                image_view = VK_NULL_HANDLE;
+        for(auto idx = 0; idx < m_render_graph_textures.size(); ++idx){
+            auto& texture = m_render_graph_textures[idx];
+            if(texture.image != VK_NULL_HANDLE) {
+                vmaDestroyImage(allocator, texture.image, texture.allocation);
+                vkDestroyImageView(device, texture.view, nullptr);
+                texture.image = VK_NULL_HANDLE;
+                texture.view = VK_NULL_HANDLE;
             }
         }
 
@@ -429,15 +505,30 @@ namespace umbra::vulkan {
         }
     }
 
-    void vulkan_render_graph::insert_image_views(std::vector<VkImageView> views){
+    /*
+    uint32_t vulkan_render_graph::insert_image_views(std::vector<VkImageView> views){
+        const auto idx = m_render_graph_image_views.size();
         m_render_graph_image_views.insert(m_render_graph_image_views.end(), views.begin(), views.end());
+        return idx;
     }
-    void vulkan_render_graph::insert_images(std::vector<VkImage> images){
+    uint32_t vulkan_render_graph::insert_images(std::vector<VkImage> images){
+        const auto idx = m_render_graph_images.size();
         m_render_graph_images.insert(m_render_graph_images.end(), images.begin(), images.end());
+        return idx;
     }
-    void vulkan_render_graph::insert_allocations(std::vector<VmaAllocation> allocations){
+    uint32_t vulkan_render_graph::insert_allocations(std::vector<VmaAllocation> allocations){
+        const auto idx = m_render_graph_allocations.size();
         m_render_graph_allocations.insert(m_render_graph_allocations.end(), allocations.begin(), allocations.end());
+        return idx;
     }
+    */
+
+    uint32_t vulkan_render_graph::insert_textures(std::vector<VkTexture> textures) {
+        const auto idx = m_render_graph_textures.size();
+        m_render_graph_textures.insert(m_render_graph_textures.end(), textures.begin(), textures.end());
+        return idx;
+    }
+
     uint32_t vulkan_render_graph::insert_renderpass(VkRenderPass& vulkan_pass){
         m_vulkan_render_passes.push_back(vulkan_pass);
         const auto idx = m_vulkan_render_passes.size() - 1;
@@ -450,16 +541,23 @@ namespace umbra::vulkan {
     }
 
 
-    void vulkan_render_graph::insert_framebuffers(std::vector<VkFramebuffer> framebuffers){
-        m_render_graph_frame_buffers.insert(m_render_graph_frame_buffers.begin(), framebuffers.begin(), framebuffers.end());
+    uint32_t vulkan_render_graph::insert_framebuffers(std::vector<VkFramebuffer> framebuffers){
+        const auto idx = m_render_graph_frame_buffers.size();
+        m_render_graph_frame_buffers.insert(m_render_graph_frame_buffers.end(), framebuffers.begin(), framebuffers.end());
+        return idx;
     }
 
     void vulkan_render_graph::insert_attachment(vulkan_framebuffer_attachment& attachment){
-        const auto idx = m_attachments.size() - 1;
-        attachment.m_id = idx == SIZE_MAX ? 0 : idx;
+        attachment.m_id = m_attachments.size();
         m_attachments.push_back(attachment);
     }
 
+    const std::span<VkTexture> vulkan_render_graph::get_textures(uint32_t begin, uint32_t size) {
+        const auto view = std::span(m_render_graph_textures).subspan(begin, size);
+        return view;
+    }
+
+/*
     const std::span<VkImageView> vulkan_render_graph::get_image_views(uint32_t begin, uint32_t size){
         const auto view = std::span(m_render_graph_image_views).subspan(begin,size);
         return view;
@@ -470,6 +568,7 @@ namespace umbra::vulkan {
         const auto view = std::span(m_render_graph_images).subspan(begin,size);
         return view;
     }
+*/
     /*
     const std::span<VmaAllocation>& get_allocations(std::vector<VmaAllocation> allocations, uint32_t begin, uint32_t size);
     const std::span<vulkan_render_pass>& get_renderpasses(std::vector<vulkan_render_pass> passes, uint32_t begin, uint32_t size);
@@ -502,23 +601,25 @@ namespace umbra::vulkan {
                 clearValues[0].color.float32[1] = color[1];
                 clearValues[0].color.float32[2] = color[2];
                 clearValues[0].color.float32[3] = color[3];
-                clearValues[1].depthStencil = {0.0f, 0};
+                clearValues[1].depthStencil = {1.0f, 0};
 
                 renderPassInfo.clearValueCount = static_cast<uint32_t>(clearValues.size());
                 renderPassInfo.pClearValues = clearValues.data();
 
             auto& nodes = renderpass.get_nodes();
             VkViewport view_port{};
-            view_port.height = 600;
-            view_port.width = 800;
+            view_port.height = last_attachment->height();
+            view_port.width = last_attachment->width();
             view_port.x = 0;
             view_port.y = 0;
+            view_port.minDepth = 0.0;
+            view_port.maxDepth = 1.0;
 
             VkRect2D scissor{};
             scissor.offset.y = 0;
             scissor.offset.x = 0;
-            scissor.extent.height = 600;
-            scissor.extent.width = 800;
+            scissor.extent.height = last_attachment->height();
+            scissor.extent.width = last_attachment->width();
 
             vkCmdBeginRenderPass(command, &renderPassInfo, VK_SUBPASS_CONTENTS_INLINE);
             vkCmdSetViewport(command, 0, 1, &view_port);
@@ -526,18 +627,26 @@ namespace umbra::vulkan {
 
             if(nodes.size() > 0) {
                 for (auto &node : nodes) {
-                    auto& descriptor_sets = node.m_shader.m_set;
-                    auto& pipeline = node.m_pipeline.pipeline;
-                    auto& pipeline_layout = node.m_pipeline.pipeline_layout;
-                    auto& meshes = node.m_meshes;
-                    if (node.m_pipeline.pipeline) {
+                    auto& descriptor_sets = node->m_shader.m_set;
+                    auto& pipeline = node->m_pipeline.pipeline;
+                    auto& pipeline_layout = node->m_pipeline.pipeline_layout;
+                    auto& meshes = node->m_meshes;
+                    if (pipeline) {
                         vkCmdBindPipeline(command, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
                         vkCmdBindDescriptorSets(command, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_layout, 0, 1, &descriptor_sets, 0, nullptr);
                         for (auto& mesh : meshes) {
                             VkDeviceSize offsets[] = { 0 };
-                            vkCmdBindVertexBuffers(command, 0, 1, &mesh.vertices.buffer, &offsets[0]);
-                            vkCmdBindIndexBuffer(command, mesh.indices.buffer, 0, VK_INDEX_TYPE_UINT32);
-                            vkCmdDrawIndexed(command, mesh.indices.count, 1, 0, 0, 0);
+
+                            if(mesh.vertices.has_value())
+                            vkCmdBindVertexBuffers(command, 0, 1, &(*mesh.vertices).buffer, &offsets[0]);
+
+                            if (mesh.indices.has_value())
+                                vkCmdBindIndexBuffer(command, (*mesh.indices).buffer, 0, VK_INDEX_TYPE_UINT32);
+
+                            if (mesh.indices.has_value() && mesh.vertices.has_value())
+                                vkCmdDrawIndexed(command, (*mesh.indices).count, 1, 0, 0, 0);
+                            else
+                                vkCmdDraw(command, (*mesh.vertices).count, 1, 0, 0);
                         }
                     }
                 }
@@ -546,7 +655,7 @@ namespace umbra::vulkan {
         }
 
         if (m_swapchain) {
-            auto& src_image = m_render_graph_images[last_attachment->id()];
+            auto& src_image = m_render_graph_textures[last_attachment->id()].image;
             auto image = m_swapchain->image();
             {
                 VkImageMemoryBarrier barrier{};
@@ -662,16 +771,16 @@ namespace umbra::vulkan {
         auto device = vdevice->device();
         auto& shader_map = info.get_shader_path_map();
         auto& bindings = info.get_bindings();
-        std::unordered_map<shader_stages,shader_bytecode> shader_bytecodes;
+        std::unordered_map<VkShaderStageFlagBits,shader_bytecode> shader_bytecodes;
         shader_bytecodes.reserve(shader_map.size());
         for(auto& pair : shader_map){
             shader_bytecode bytecode = read_file(pair.second);
             shader_bytecodes.insert(std::make_pair(pair.first, bytecode));
         }
         m_shader = VkNodeShader(bindings, device);
-        std::unordered_map<shader_stages, VkShaderModule> shader_modules;
+        std::unordered_map<VkShaderStageFlagBits, VkShaderModule> shader_modules;
         for(auto& pair : shader_bytecodes){
-            shader_stages stage = pair.first;
+            VkShaderStageFlagBits stage = pair.first;
             shader_bytecode& buffer = pair.second;
             VkShaderModuleCreateInfo createInfo{};
             createInfo.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
@@ -683,33 +792,21 @@ namespace umbra::vulkan {
             shader_modules.insert(std::make_pair(stage,shader_module));
         }
 
-        VkPipelineShaderStageCreateInfo vertex_shader_stage_create_info{};
-        vertex_shader_stage_create_info.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-        vertex_shader_stage_create_info.pNext = nullptr;
-        vertex_shader_stage_create_info.pName = "main";
-        vertex_shader_stage_create_info.module = shader_modules[shader_stages::VERTEX];
-        vertex_shader_stage_create_info.stage = VK_SHADER_STAGE_VERTEX_BIT;
-
-        VkPipelineShaderStageCreateInfo frag_shader_stage_create_info{};
-        frag_shader_stage_create_info.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-        frag_shader_stage_create_info.pNext = nullptr;
-        frag_shader_stage_create_info.pName = "main";
-        frag_shader_stage_create_info.module = shader_modules[shader_stages::FRAGMENT];
-        frag_shader_stage_create_info.stage = VK_SHADER_STAGE_FRAGMENT_BIT;
 
         std::vector<VkPipelineShaderStageCreateInfo> shader_stages{};
-        shader_stages.push_back(vertex_shader_stage_create_info);
-        shader_stages.push_back(frag_shader_stage_create_info);
+        for (auto& shader_pair : shader_modules) {
+            VkPipelineShaderStageCreateInfo shader_stage_create_info{};
+            shader_stage_create_info.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+            shader_stage_create_info.pNext = nullptr;
+            shader_stage_create_info.pName = "main";
+            shader_stage_create_info.module = shader_modules[shader_pair.first];
+            shader_stage_create_info.stage = shader_pair.first;
+            shader_stages.push_back(shader_stage_create_info);
+        }
 
-        std::vector<VkVertexInputAttributeDescription> descriptions{
-                {0,0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(geometry::vertex,pos)},
-                {1,0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(geometry::vertex,norm)},
-                {2,0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(geometry::vertex,color)},
-                {3,0, VK_FORMAT_R32G32_SFLOAT, offsetof(geometry::vertex,texcoord)}
-        };
 
         VkVertexInputBindingDescription binding_description = get_binding_description<geometry::vertex>();
-
+        auto vertex_bindings = info.get_vertex_input();
         VkPipelineVertexInputStateCreateInfo vertex_input_create_info{};
         vertex_input_create_info.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
         vertex_input_create_info.pNext = nullptr;
@@ -717,8 +814,8 @@ namespace umbra::vulkan {
         vertex_input_create_info.vertexAttributeDescriptionCount = 0;
         vertex_input_create_info.pVertexBindingDescriptions = nullptr;
         vertex_input_create_info.pVertexAttributeDescriptions = nullptr;
-        vertex_input_create_info.pVertexAttributeDescriptions = descriptions.data();
-        vertex_input_create_info.vertexAttributeDescriptionCount = descriptions.size();
+        vertex_input_create_info.pVertexAttributeDescriptions = vertex_bindings.data();
+        vertex_input_create_info.vertexAttributeDescriptionCount = vertex_bindings.size();
         vertex_input_create_info.pVertexBindingDescriptions = &binding_description;
         vertex_input_create_info.vertexBindingDescriptionCount = 1;
          
@@ -726,7 +823,7 @@ namespace umbra::vulkan {
         VkPipelineInputAssemblyStateCreateInfo assembly_state_info{};
         assembly_state_info.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
         assembly_state_info.pNext = nullptr;
-        assembly_state_info.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+        assembly_state_info.topology = info.get_topology();
 
         VkPipelineViewportStateCreateInfo viewport_info{};
         viewport_info.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO;
@@ -741,7 +838,7 @@ namespace umbra::vulkan {
         rasterization_info.pNext = nullptr;
         rasterization_info.cullMode = VkCullModeFlagBits::VK_CULL_MODE_BACK_BIT;
         rasterization_info.depthBiasEnable = false;
-        rasterization_info.frontFace = VK_FRONT_FACE_CLOCKWISE;
+        rasterization_info.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
         rasterization_info.lineWidth = 1.0f;
         rasterization_info.polygonMode = VK_POLYGON_MODE_FILL;
 
@@ -753,7 +850,15 @@ namespace umbra::vulkan {
 
         VkPipelineDepthStencilStateCreateInfo depth_info{};
         depth_info.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
-        depth_info.flags = 0;
+        depth_info.depthTestEnable = VK_TRUE;
+        depth_info.depthWriteEnable = VK_TRUE;
+        depth_info.depthCompareOp = VK_COMPARE_OP_LESS;
+        depth_info.depthBoundsTestEnable = VK_FALSE;
+        depth_info.minDepthBounds = 0.0f; // Optional
+        depth_info.maxDepthBounds = 1.0f; // Optional
+        depth_info.stencilTestEnable = VK_FALSE;
+        depth_info.front = {}; // Optional
+        depth_info.back = {}; // Optional
         depth_info.pNext = nullptr;
         /*
         depth_info.depthCompareOp = VK_COMPARE_OP_LESS;
@@ -794,6 +899,9 @@ namespace umbra::vulkan {
         dynamic_info.dynamicStateCount = dynamic_states.size();
         dynamic_info.pDynamicStates = dynamic_states.data();
 
+
+
+
         VkGraphicsPipelineCreateInfo g_pipeline_info{};
         g_pipeline_info.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
         g_pipeline_info.flags = 0;
@@ -811,6 +919,12 @@ namespace umbra::vulkan {
         g_pipeline_info.pViewportState = &viewport_info;
         g_pipeline_info.renderPass = pass;
         g_pipeline_info.pDynamicState = &dynamic_info;
+        if (shader_map.contains(VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT) || shader_map.contains(VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT)) {
+            VkPipelineTessellationStateCreateInfo tess_info{};
+            tess_info.sType = VK_STRUCTURE_TYPE_PIPELINE_TESSELLATION_STATE_CREATE_INFO;
+            tess_info.patchControlPoints = 16;
+            g_pipeline_info.pTessellationState = &tess_info;
+        }
 
         result = vkCreateGraphicsPipelines(device, VK_NULL_HANDLE, 1, &g_pipeline_info, nullptr, &m_pipeline.pipeline);
 
