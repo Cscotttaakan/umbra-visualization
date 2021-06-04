@@ -70,3 +70,11 @@ target_include_directories(points PRIVATE ${CMAKE_SOURCE_DIR}/include)
 add_executable(bezier_curve "techniques/bezier_curve.cpp" "include/umbra-visualization/graphics/window.h")
 target_link_libraries(bezier_curve PRIVATE umbra_visualization)
 target_include_directories(bezier_curve PRIVATE ${CMAKE_SOURCE_DIR}/include)
+
+add_executable(uniform_open_bspline "techniques/uniform_open_bspline.cpp" "include/umbra-visualization/graphics/window.h")
+target_link_libraries(uniform_open_bspline PRIVATE umbra_visualization)
+target_include_directories(uniform_open_bspline PRIVATE ${CMAKE_SOURCE_DIR}/include)
+
+add_executable(bezier_surface "techniques/bezier_surface.cpp" "include/umbra-visualization/graphics/window.h")
+target_link_libraries(bezier_surface PRIVATE umbra_visualization)
+target_include_directories(bezier_surface PRIVATE ${CMAKE_SOURCE_DIR}/include)

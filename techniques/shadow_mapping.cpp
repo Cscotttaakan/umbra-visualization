@@ -115,6 +115,7 @@ int main(){
                 .add_shader_stage(VK_SHADER_STAGE_FRAGMENT_BIT, zfrag_path.string())
                 .add_binding({ 0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_VERTEX_BIT, nullptr })
                 .add_binding({ 1, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_VERTEX_BIT, nullptr })
+                .set_vertex_size < umbra::geometry::vertex>()
                 .add_vertex_input({ { 0,0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(umbra::geometry::vertex,pos) },
                     { 1,0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(umbra::geometry::vertex,norm) },
                     { 2,0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(umbra::geometry::vertex,color) },
@@ -175,7 +176,8 @@ int main(){
                 .add_vertex_input({ { 0,0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(umbra::geometry::vertex,pos) },
                     { 1,0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(umbra::geometry::vertex,norm) },
                     { 2,0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(umbra::geometry::vertex,color) },
-                    { 3,0, VK_FORMAT_R32G32_SFLOAT, offsetof(umbra::geometry::vertex,texcoord) } });
+                    { 3,0, VK_FORMAT_R32G32_SFLOAT, offsetof(umbra::geometry::vertex,texcoord) } })
+                .set_vertex_size < umbra::geometry::vertex>();
             auto node = pass.attach_node("TestNode",test_shader);
             auto& shader_node = node->shader();
             shader_node
@@ -201,7 +203,8 @@ int main(){
                 .add_vertex_input({ { 0,0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(umbra::geometry::vertex,pos) },
                 { 1,0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(umbra::geometry::vertex,norm) },
                 { 2,0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(umbra::geometry::vertex,color) },
-                { 3,0, VK_FORMAT_R32G32_SFLOAT, offsetof(umbra::geometry::vertex,texcoord) } });
+                { 3,0, VK_FORMAT_R32G32_SFLOAT, offsetof(umbra::geometry::vertex,texcoord) } })
+                .set_vertex_size < umbra::geometry::vertex>();
 
             auto normal_pass_node = pass.attach_node("NormalNode", normal_shader);
             auto& normal_node = normal_pass_node->shader();

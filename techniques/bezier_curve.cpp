@@ -130,29 +130,47 @@ int main() {
         .add_shader_stage(VK_SHADER_STAGE_VERTEX_BIT, vert_path.string())
         .add_shader_stage(VK_SHADER_STAGE_FRAGMENT_BIT, frag_path.string())
         .add_binding({ 0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_VERTEX_BIT, nullptr })
-        .add_vertex_input({ { 0,0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(umbra::geometry::vertex,pos) },
-        { 1,0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(umbra::geometry::vertex,color) } })
+        .add_vertex_input({ { 0,0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(umbra::geometry::ctrl_pt,pos) },
+        { 1,0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(umbra::geometry::ctrl_pt,color) } })
+        .set_vertex_size<umbra::geometry::ctrl_pt>()
         .set_topology(VK_PRIMITIVE_TOPOLOGY_LINE_STRIP);
-    auto node = pass.attach_node("TestNode", test_shader);
+    auto node = pass.attach_node("Line Strip", test_shader);
     auto& shader_node = node->shader();
     shader_node
         .bind_resource(0, 1, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, camera_buffer.descriptor_info());
 
+    std::filesystem::path pvert_path{ shader_path.string() / std::filesystem::path("pointsvert.spv") };
+    std::filesystem::path pfrag_path{ shader_path.string() / std::filesystem::path("pointsfrag.spv") };
+
+    VkShaderInfo point_shader;
+    point_shader
+        .add_shader_stage(VK_SHADER_STAGE_VERTEX_BIT, pvert_path.string())
+        .add_shader_stage(VK_SHADER_STAGE_FRAGMENT_BIT, pfrag_path.string())
+        .add_binding({ 0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_VERTEX_BIT, nullptr })
+        .add_vertex_input({ { 0,0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(umbra::geometry::ctrl_pt,pos) },
+        { 1,0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(umbra::geometry::ctrl_pt,color) } })
+        .set_vertex_size<umbra::geometry::ctrl_pt>()
+        .set_topology(VK_PRIMITIVE_TOPOLOGY_POINT_LIST);
+    auto point_node = pass.attach_node("Point Node", point_shader);
+    auto& point_shader_node = point_node->shader();
+    point_shader_node
+        .bind_resource(0, 1, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, camera_buffer.descriptor_info());
+
     umbra::geometry::ctrl_pt v1;
-    v1.pos = { 0,0,0 };
-
+    v1.pos = { 0.0f,0.0f,-5.0f };
+    v1.color = { 1.0f,0.0f,0.0f };
     umbra::geometry::ctrl_pt v2;
-    v2.pos = { 0,0,4 };
-
+    v2.pos = { 0.0f,0.0f,4.0f };
+    v2.color = { 1.0f,0.0f,0.0f };
     umbra::geometry::ctrl_pt v3;
-    v3.pos = { 4,0,4 };
-
+    v3.pos = { 8.0f,0.0f,8.0f };
+    v3.color = { 1.0f,0.0f,0.0f };
     umbra::geometry::ctrl_pt v4;
-    v4.pos = { 4,0,0 };
-
+    v4.pos = { 4.0f,0.0f,0.0f };
+    v4.color = { 1.0f,0.0f,0.0f };
     umbra::geometry::ctrl_pt v5;
-    v5.pos = { 0,0,0 };
-
+    v5.pos = { -5.0f,0.0f,0.0f };
+    v5.color = { 1.0f,0.0f,0.0f };
     std::vector<umbra::geometry::ctrl_pt> ctrl_pts { v1, v2, v3, v4, v5 };
 
     umbra::geometry::bezier_curve bc(ctrl_pts);
@@ -160,6 +178,9 @@ int main() {
     std::vector<uint32_t> indices;
     auto line_list = device->create_mesh_buffer(verts, indices);
     node->m_meshes.push_back(line_list);
+    auto point_list = device->create_mesh_buffer(ctrl_pts, indices);
+    node->m_meshes.push_back(point_list);
+    point_node->m_meshes.push_back(point_list);
 
     while (!glfwWindowShouldClose(handle))
     {

@@ -13,19 +13,19 @@ namespace umbra::geometry {
 
     namespace vertex_traits {
         struct pos_trait {
-            glm::vec3 pos;
+            alignas(16) glm::vec3 pos;
         };
 
         struct norm_trait {
-            glm::vec3 norm;
+            alignas(16) glm::vec3 norm;
         };
 
         struct color_trait {
-            glm::vec3 color;
+            alignas(16) glm::vec3 color;
         };
 
         struct tex_trait {
-            glm::vec2 texcoord;
+            alignas(8) glm::vec2 texcoord;
         };
     }
 
@@ -34,7 +34,7 @@ namespace umbra::geometry {
 
     using vertex = vertex_impl <vertex_traits::pos_trait, vertex_traits::norm_trait, vertex_traits::color_trait, vertex_traits::tex_trait> ;
     using line_vertex = vertex_impl <vertex_traits::pos_trait, vertex_traits::color_trait>;
-    using ctrl_pt = vertex_impl <vertex_traits::pos_trait>;
+    using ctrl_pt = vertex_impl <vertex_traits::pos_trait, vertex_traits::color_trait>;
 
     struct mesh {
         static std::vector<mesh> load_mesh_obj(const char *filepath);

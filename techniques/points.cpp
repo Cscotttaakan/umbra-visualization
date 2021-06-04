@@ -130,6 +130,7 @@ int main(){
         .add_binding({ 0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_VERTEX_BIT, nullptr })
         .add_vertex_input({ { 0,0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(umbra::geometry::vertex,pos) },
         { 1,0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(umbra::geometry::vertex,color) } })
+        .set_vertex_size<umbra::geometry::vertex>()
         .set_topology(VK_PRIMITIVE_TOPOLOGY_POINT_LIST);
     auto node = pass.attach_node("TestNode", test_shader);
     auto& shader_node = node->shader();

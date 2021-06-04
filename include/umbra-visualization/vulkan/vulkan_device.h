@@ -158,8 +158,10 @@ namespace umbra::vulkan {
     using VkVertexBuffer = VkMeshBuffer<umbra::geometry::vertex>;
     using VkIndexBuffer = VkMeshBuffer<uint32_t>;
     struct VkMesh {
-        std::optional<VkVertexBuffer> vertices;
-        std::optional<VkIndexBuffer> indices;
+        VkBuffer vertices;
+        VkBuffer indices;
+        int vertex_count;
+        int index_count;
     };
 
     struct VkQueueFamilyIndices{
@@ -224,9 +226,12 @@ public:
         );
         VkMesh mesh;
 
-        if (indices.size() > 0)
-        mesh.indices = index_buffer;
-        mesh.vertices = vertex_buffer;
+        if (indices.size() > 0) {
+            mesh.indices = index_buffer.buffer;
+            mesh.index_count = index_buffer.count;
+        }
+        mesh.vertices = vertex_buffer.buffer;
+        mesh.vertex_count = vertex_buffer.count;
 
         //std::thread([transfer_buffer,this, vertex_buffer, index_buffer, &vertices, &indices, vertex_buffer_bytes, index_buffer_bytes]() mutable {
         

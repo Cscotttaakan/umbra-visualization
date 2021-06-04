@@ -65,6 +65,16 @@ namespace umbra::vulkan {
             return *this;
         }
 
+        template <class TVertexType>
+        VkShaderInfo& set_vertex_size() {
+            m_vertex_size = sizeof(TVertexType);
+            return *this;
+        }
+
+        size_t get_vertex_size() {
+            return m_vertex_size;
+        }
+
         VkShaderInfo& set_topology(VkPrimitiveTopology topology) {
             m_topology = topology;
             return *this;
@@ -77,12 +87,14 @@ namespace umbra::vulkan {
         std::vector<VkVertexInputAttributeDescription> get_vertex_input() {
             return m_vertex_attributes;
         }
+
         
     private:
         std::vector<VkVertexInputAttributeDescription> m_vertex_attributes;
         std::vector<VkDescriptorSetLayoutBinding> m_layout_bindings;
         std::unordered_map<VkShaderStageFlagBits, std::string> m_shader_stages;
         VkPrimitiveTopology m_topology{ VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST };
+        size_t m_vertex_size{ 0 };
     };
 
     struct VkNodeShader{

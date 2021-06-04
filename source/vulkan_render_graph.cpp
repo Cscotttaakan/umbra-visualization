@@ -637,16 +637,16 @@ namespace umbra::vulkan {
                         for (auto& mesh : meshes) {
                             VkDeviceSize offsets[] = { 0 };
 
-                            if(mesh.vertices.has_value())
-                            vkCmdBindVertexBuffers(command, 0, 1, &(*mesh.vertices).buffer, &offsets[0]);
+                            if(mesh.vertex_count > 0)
+                            vkCmdBindVertexBuffers(command, 0, 1, &mesh.vertices, &offsets[0]);
 
-                            if (mesh.indices.has_value())
-                                vkCmdBindIndexBuffer(command, (*mesh.indices).buffer, 0, VK_INDEX_TYPE_UINT32);
+                            if (mesh.index_count > 0)
+                                vkCmdBindIndexBuffer(command, mesh.indices, 0, VK_INDEX_TYPE_UINT32);
 
-                            if (mesh.indices.has_value() && mesh.vertices.has_value())
-                                vkCmdDrawIndexed(command, (*mesh.indices).count, 1, 0, 0, 0);
+                            if (mesh.index_count > 0 && mesh.vertex_count > 0)
+                                vkCmdDrawIndexed(command, mesh.index_count, 1, 0, 0, 0);
                             else
-                                vkCmdDraw(command, (*mesh.vertices).count, 1, 0, 0);
+                                vkCmdDraw(command, mesh.vertex_count, 1, 0, 0);
                         }
                     }
                 }
@@ -805,7 +805,10 @@ namespace umbra::vulkan {
         }
 
 
-        VkVertexInputBindingDescription binding_description = get_binding_description<geometry::vertex>();
+        VkVertexInputBindingDescription binding_description{};
+        binding_description.binding = 0;
+        binding_description.inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
+        binding_description.stride = info.get_vertex_size();
         auto vertex_bindings = info.get_vertex_input();
         VkPipelineVertexInputStateCreateInfo vertex_input_create_info{};
         vertex_input_create_info.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
