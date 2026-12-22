@@ -3,6 +3,7 @@
 //
 
 
+#include <algorithm>
 #include "umbra-visualization/vulkan/vulkan_device.h"
 #include "umbra-visualization/vulkan/vulkan_types.h"
 #include <vector>
@@ -121,25 +122,12 @@ namespace umbra::vulkan {
         application_info.pApplicationName = "Visualization Module";
         application_info.pNext = nullptr;
 
-        std::vector<const char *> instanceExtensions = {VK_KHR_SURFACE_EXTENSION_NAME};
-
-        // Enable surface extensions depending on os
-#if defined(_WIN32)
-        instanceExtensions.push_back(VK_KHR_WIN32_SURFACE_EXTENSION_NAME);
-#elif defined(VK_USE_PLATFORM_ANDROID_KHR)
-        instanceExtensions.push_back(VK_KHR_ANDROID_SURFACE_EXTENSION_NAME);
-#elif defined(_DIRECT2DISPLAY)
-        instanceExtensions.push_back(VK_KHR_DISPLAY_EXTENSION_NAME);
-#elif defined(VK_USE_PLATFORM_DIRECTFB_EXT)
-        instanceExtensions.push_back(VK_EXT_DIRECTFB_SURFACE_EXTENSION_NAME);
-#elif defined(VK_USE_PLATFORM_WAYLAND_KHR)
-        instanceExtensions.push_back(VK_KHR_WAYLAND_SURFACE_EXTENSION_NAME);
-#elif defined(VK_USE_PLATFORM_XCB_KHR)
-        instanceExtensions.push_back(VK_KHR_XCB_SURFACE_EXTENSION_NAME);
-#elif defined(VK_USE_PLATFORM_IOS_MVK)
-        instanceExtensions.push_back(VK_MVK_IOS_SURFACE_EXTENSION_NAME);
-#elif defined(VK_USE_PLATFORM_MACOS_MVK)
-        instanceExtensions.push_back(VK_MVK_MACOS_SURFACE_EXTENSION_NAME);
+        // GLFW must already be initialised; it knows the surface extensions for this OS
+        uint32_t glfw_extension_count{0};
+        const char** glfw_extensions = glfwGetRequiredInstanceExtensions(&glfw_extension_count);
+        std::vector<const char *> instanceExtensions(glfw_extensions, glfw_extensions + glfw_extension_count);
+#ifdef __APPLE__
+        instanceExtensions.push_back(VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME);
 #endif
 
         uint32_t extensions_count{0};
@@ -186,6 +174,9 @@ namespace umbra::vulkan {
         create_info.enabledLayerCount = 0;
         create_info.ppEnabledLayerNames = nullptr;
         create_info.flags = 0;
+#ifdef __APPLE__
+        create_info.flags |= VK_INSTANCE_CREATE_ENUMERATE_PORTABILITY_BIT_KHR;
+#endif
         // The VK_LAYER_KHRONOS_validation contains all current validation functionality.
         // Note that on Android this layer requires at least NDK r20
 #ifdef _VULKAN_VALIDATION_ENABLE
@@ -291,7 +282,8 @@ namespace umbra::vulkan {
             return UMBRA_RESULT::UMBRA_FAIL;
 
         std::vector<const char*> desired_extensions{
-            VK_KHR_SWAPCHAIN_EXTENSION_NAME
+            VK_KHR_SWAPCHAIN_EXTENSION_NAME,
+            "VK_KHR_portability_subset" // only enabled when offered (MoltenVK); required by the spec there
         };
         
         std::vector<const char*> enabled_extensions;
@@ -344,6 +336,9 @@ namespace umbra::vulkan {
                 }
             }
         }
+        // Graphics queues implicitly support transfer; MoltenVK exposes only one family.
+        if (indices->transfer < 0)
+            indices->transfer = indices->graphics;
 
             std::vector<helpers::queue_info> queue_infos;
             if (indices->graphics < 0 ) {
@@ -364,7 +359,7 @@ namespace umbra::vulkan {
             if (indices->transfer < 0) {
                 LOG(WARNING) << "Transfer queue unsupported.\n";
             }
-            else {
+            else if (indices->transfer != indices->graphics) {
                 queue_infos.push_back(
                     helpers::queue_info{ (uint32_t)indices->transfer, std::vector<float>(1, 1.0f) });
             }
@@ -478,9 +473,11 @@ namespace umbra::vulkan {
         buffer_info.size = buffer_size;
         buffer_info.usage = usage_flags;
         buffer_info.sharingMode = sharing_mode;
-        if (queue_indices) {
+        if (queue_indices && queue_indices->size() > 1) {
             buffer_info.pQueueFamilyIndices = queue_indices->data();
             buffer_info.queueFamilyIndexCount = queue_indices->size();
+        } else {
+            buffer_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE; // concurrent needs two or more families
         }
 
         VmaAllocationCreateInfo allocation_info{};
@@ -508,9 +505,11 @@ namespace umbra::vulkan {
         imageInfo.usage = usage;
         imageInfo.samples = VK_SAMPLE_COUNT_1_BIT;
         imageInfo.sharingMode = sharing_mode;
-        if (queue_indices) {
+        if (queue_indices && queue_indices->size() > 1) {
             imageInfo.pQueueFamilyIndices = queue_indices->data();
             imageInfo.queueFamilyIndexCount = queue_indices->size();
+        } else {
+            imageInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE; // concurrent needs two or more families
         }
 
         VmaAllocationCreateInfo alloc_info{};
@@ -545,6 +544,8 @@ namespace umbra::vulkan {
         if (m_families.present > -1) {
             indices.push_back(m_families.present);
         }
+        std::sort(indices.begin(), indices.end());
+        indices.erase(std::unique(indices.begin(), indices.end()), indices.end());
         return indices;
     }
 

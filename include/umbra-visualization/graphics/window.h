@@ -6,10 +6,6 @@
 
 #include "glfw/include/GLFW/glfw3.h"
 
-#ifdef _WIN32
-#define GLFW_EXPOSE_NATIVE_WIN32
-#endif
-#include "glfw/include/GLFW/glfw3native.h"
 
 namespace umbra::graphics {
 	template <class TWindowHandle>
@@ -44,8 +40,7 @@ namespace umbra::graphics {
 			};
 
 			native_handle = [cwindow]() mutable {
-				auto window_handle = glfwGetWin32Window(cwindow);
-				return (void*)window_handle;
+				return (void*)cwindow;
 			};
 
 			glfwSetWindowUserPointer(cwindow, this);

@@ -57,3 +57,29 @@ The module is divided into four core parts:
  GLM
  
  Vulkan Memory Allocator
+#### Building on macOS
+
+```
+brew install cmake molten-vk vulkan-loader vulkan-headers vulkan-validationlayers glslang
+git submodule update --init
+cmake -S . -B out/build/mac -DCMAKE_BUILD_TYPE=Debug -DGLFW_BUILD_DOCS=OFF -DGLFW_BUILD_TESTS=OFF -DGLFW_BUILD_EXAMPLES=OFF
+cmake --build out/build/mac -j8
+cd out/build/mac && ./lines        # techniques locate shaders/resources via ../../../ so run from here
+```
+
+MoltenVK has no geometry shaders, so the `emit` normal-visualisation pass in `shadow_mapping` fails pipeline creation there.
+
+#### Techniques
+
+Each builds to its own executable. Controls: left-drag orbits, scroll zooms, W/A/S/D moves.
+
+| Executable | Draws |
+|---|---|
+| `lines` | Line strip through a few vertices |
+| `points` | Point list |
+| `bezier_curve` | Bezier curve sampled on the CPU, with its control hull |
+| `uniform_open_bspline` | Uniform open B-spline sampled on the CPU |
+| `bezier_surface` | 4x4 Bezier patch evaluated on the GPU in the tessellation evaluation shader (`shaders/tessellate.*`), Blinn-Phong shaded, control points drawn as red squares. The CPU-sampled version is still generated for timing comparison but not drawn. See [Tessellating a Bezier Surface: Performance Review](https://craig-taakan-scott.medium.com/tessellating-a-bezier-surface-performance-review-82cea8e824c3). |
+| `shadow_mapping` | Shadow-mapped OBJ scene (geometry-shader normal pass does not run on MoltenVK) |
+
+Shaders are GLSL under `shaders/`; recompile with `glslangValidator -V shaders/<name>.<stage> -o shaders/<name><stage>.spv`.

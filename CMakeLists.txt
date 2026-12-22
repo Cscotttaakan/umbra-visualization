@@ -11,6 +11,21 @@ set(EXTERNAL_DIR ${CMAKE_CURRENT_SOURCE_DIR}/external)
 
 set(GLFW_DIR ${EXTERNAL_DIR}/glfw)
 set(GLFW_INCLUDE_DIR ${GLFW_DIR}/include)
+if(APPLE)
+    # Homebrew's /opt/homebrew/lib is not on dyld's default search path, so GLFW's dlopen of
+    # libvulkan fails; we link the loader anyway, so let GLFW call it directly.
+    set(GLFW_VULKAN_STATIC ON CACHE BOOL "" FORCE)
+    # shortcut: Homebrew's validation layer manifest names its dylib without a path, which dyld
+    # cannot resolve; write a copy with an absolute path where the loader looks first (next to
+    # the executables). Drop this once Homebrew ships an absolute library_path.
+    get_filename_component(VULKAN_LIB_DIR "${Vulkan_LIBRARY}" DIRECTORY)
+    set(LAYER_JSON "${VULKAN_LIB_DIR}/../share/vulkan/explicit_layer.d/VkLayer_khronos_validation.json")
+    if(EXISTS "${LAYER_JSON}")
+        file(READ "${LAYER_JSON}" LAYER_CONTENT)
+        string(REPLACE "\"library_path\": \"libVkLayer" "\"library_path\": \"${VULKAN_LIB_DIR}/libVkLayer" LAYER_CONTENT "${LAYER_CONTENT}")
+        file(WRITE "${CMAKE_BINARY_DIR}/vulkan/explicit_layer.d/VkLayer_khronos_validation.json" "${LAYER_CONTENT}")
+    endif()
+endif()
 add_subdirectory(${GLFW_DIR})
 
 set(UMBRA_INCLUDES

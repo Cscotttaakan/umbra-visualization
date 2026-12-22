@@ -82,7 +82,7 @@ void main()
  p30*bu[3]*dbv[0] + p31*bu[3]*dbv[1] + p32*bu[3]*dbv[2] +
  p33*bu[3]*dbv[3];
  // The normal vector is the cross product of the partials
- vec3 n = normalize( cross(du.xyz, dv.xyz) );
+ vec3 n = normalize( cross(dv.xyz, du.xyz) ); // dv x du so the normal faces +y for a patch laid out in x,z
  // Transform to clip coordinates
  gl_Position = ubo.proj * ubo.view * TEPosition;
  // Convert to camera coordinates

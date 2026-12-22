@@ -62,7 +62,7 @@ namespace umbra::vulkan {
                 allocation_info.requiredFlags = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT;
                 allocation_info.preferredFlags = VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
                 allocation_info.flags = VMA_ALLOCATION_CREATE_MAPPED_BIT;
-                auto result = vmaCreateBuffer(allocator, &buffer_info, &allocation_info, &buffer.buffer, &buffer.allocation, nullptr);
+                auto result = vmaCreateBuffer(allocator, &buffer_info, &allocation_info, &buffer, &allocation, nullptr);
 
                 void* data;
                 vmaMapMemory(allocator, allocation, &data);
@@ -224,7 +224,7 @@ public:
             VK_SHARING_MODE_EXCLUSIVE,
             nullptr
         );
-        VkMesh mesh;
+        VkMesh mesh{};
 
         if (indices.size() > 0) {
             mesh.indices = index_buffer.buffer;

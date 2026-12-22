@@ -156,6 +156,29 @@ int main() {
     point_shader_node
         .bind_resource(0, 1, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, camera_buffer.descriptor_info());
 
+    std::filesystem::path tvert_path{ shader_path.string() / std::filesystem::path("tessellatevert.spv") };
+    std::filesystem::path ttesc_path{ shader_path.string() / std::filesystem::path("tessellatetesc.spv") };
+    std::filesystem::path ttese_path{ shader_path.string() / std::filesystem::path("tessellatetese.spv") };
+    std::filesystem::path tfrag_path{ shader_path.string() / std::filesystem::path("tessellatefrag.spv") };
+
+    VkShaderInfo tess_shader;
+    tess_shader
+        .add_shader_stage(VK_SHADER_STAGE_VERTEX_BIT, tvert_path.string())
+        .add_shader_stage(VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT, ttesc_path.string())
+        .add_shader_stage(VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT, ttese_path.string())
+        .add_shader_stage(VK_SHADER_STAGE_FRAGMENT_BIT, tfrag_path.string())
+        .add_binding({ 0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT, nullptr })
+        .add_binding({ 1, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT, nullptr })
+        .add_binding({ 2, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr })
+        .add_vertex_input({ { 0,0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(umbra::geometry::ctrl_pt,pos) } })
+        .set_vertex_size<umbra::geometry::ctrl_pt>()
+        .set_topology(VK_PRIMITIVE_TOPOLOGY_PATCH_LIST);
+    auto tess_node = pass.attach_node("Tessellated Patch", tess_shader);
+    tess_node->shader()
+        .bind_resource(0, 1, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, tess_level_buffer.descriptor_info())
+        .bind_resource(1, 1, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, camera_buffer.descriptor_info())
+        .bind_resource(2, 1, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, light_buffer.descriptor_info());
+
     int patch_size = 4;
 
 
@@ -166,21 +189,23 @@ int main() {
         ctrl_pts[i].resize(patch_size);
         for (int j = 0; j < patch_size; ++j) {
             umbra::geometry::ctrl_pt p1{};
-            p1.pos = { static_cast<float>(i), 0.0f, static_cast<float>(j) };
-            p1.color = { 0.0f,0.0f,0.0f };
+            const float height = (i == 1 || i == 2) && (j == 1 || j == 2) ? 3.0f : 0.0f; // raise the inner 2x2
+            p1.pos = { static_cast<float>(i), height, static_cast<float>(j) };
+            p1.color = { 1.0f,0.0f,0.0f };
             ctrl_pts[i][j] = p1;
         }
     }
+    std::vector<umbra::geometry::ctrl_pt> patch; // row-major, matches gl_in[] order in tessellate.tese
+    for (auto& row : ctrl_pts) patch.insert(patch.end(), row.begin(), row.end());
 
 
     umbra::geometry::bezier_surface bc(ctrl_pts);
     auto verts = bc.generate_vertices(100);
     std::vector<uint32_t> indices;
-    auto line_list = device->create_mesh_buffer(verts, indices);
-    node->m_meshes.push_back(line_list);
-    auto point_list = device->create_mesh_buffer(ctrl_pts, indices);
-    node->m_meshes.push_back(point_list);
+    auto line_list = device->create_mesh_buffer(verts, indices); // CPU-sampled surface, kept for timing comparison; not drawn
+    auto point_list = device->create_mesh_buffer(patch, indices);
     point_node->m_meshes.push_back(point_list);
+    tess_node->m_meshes.push_back(point_list);
 
     while (!glfwWindowShouldClose(handle))
     {
@@ -200,6 +225,9 @@ int main() {
         lubo.light_color = glm::vec3(1.0f, 1.0f, 1.0f);
         lubo.light_pos = glm::vec3(-1.0f, -1.0f, -1.0f);
         light_buffer.update(lubo);
+
+        tess_level_uniform tl{ 64 }; // max tessellation level, as in the write-up
+        tess_level_buffer.update(tl);
 
         auto transfer_queue = device->transfer_queue();
         transfer_queue->execute_batch(frame, VK_PIPELINE_STAGE_TRANSFER_BIT);

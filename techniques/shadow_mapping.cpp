@@ -233,6 +233,7 @@ int main(){
                 }
             ).join();
 
+#ifdef _WIN32
             if (HMODULE mod = GetModuleHandleA("renderdoc.dll"))
             {
                 pRENDERDOC_GetAPI RENDERDOC_GetAPI =
@@ -240,6 +241,7 @@ int main(){
                 int ret = RENDERDOC_GetAPI(eRENDERDOC_API_Version_1_1_2, (void**)&rdoc_api);
                 assert(ret == 1);
             }
+#endif
 
             //if (rdoc_api) rdoc_api->StartFrameCapture(NULL, NULL);
             glm::vec3 position{ 0.0f,0.0f,0.0f };

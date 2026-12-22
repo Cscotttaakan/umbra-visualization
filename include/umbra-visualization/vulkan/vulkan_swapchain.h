@@ -26,15 +26,7 @@ namespace umbra::vulkan {
                     m_images.resize(TBufferType);
                     //m_image_views.resize(TBufferType);
 
-#ifdef VK_USE_PLATFORM_WIN32_KHR
-                    VkWin32SurfaceCreateInfoKHR surface_info{};
-                    surface_info.sType = VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR;
-                    surface_info.hinstance = GetModuleHandle(nullptr);
-                    surface_info.hwnd = (HWND)window_handle;
-                    surface_info.pNext = nullptr;
-                    surface_info.flags = 0;
-                    VK_CHECK_SUCCESS(vkCreateWin32SurfaceKHR(instance, &surface_info, nullptr, &m_surface), "Unabled to create surface");
-#endif
+                    VK_CHECK_SUCCESS(glfwCreateWindowSurface(instance, (GLFWwindow*)window_handle, nullptr, &m_surface), "Unabled to create surface");
                 }
             }
 

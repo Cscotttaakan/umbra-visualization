@@ -9,15 +9,8 @@
 #include "VulkanMemoryAllocator/src/vk_mem_alloc.h"
 #include "umbra-visualization/core/utility.h"
 #include <memory>
-#ifdef __APPLE__
-//TO-DO: Fix me
-#define VK_USE_PLATFORM_IOS_MVK
-#include <vulkan/vulkan_ios.h>
-#elif _WIN32
-#define VK_USE_PLATFORM_WIN32_KHR
-#include <vulkan/vulkan_win32.h>
-#endif
 #include "vulkan/vulkan.h"
+#include "glfw/include/GLFW/glfw3.h"
 namespace umbra::vulkan::utility {
     bool VK_CHECK_SUCCESS(VkResult result, std::string fail_message);
     bool VK_CHECK_SUCCESS(VkResult result);
